@@ -1,0 +1,1253 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Luban · 核心工作台评审</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #192f2b;
+      --green: #116951;
+      --muted: #61736e;
+      --line: #dfe6e2;
+      --soft: #edf5f1;
+    }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font:
+        14px/1.65 -apple-system,
+        BlinkMacSystemFont,
+        "PingFang SC",
+        "Microsoft YaHei",
+        sans-serif;
+    }
+    button,
+    select,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select,
+    summary {
+      cursor: pointer;
+    }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 7px 11px;
+      background: none;
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+    }
+    button:hover,
+    summary:hover {
+      background: #142f2910;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .primary,
+    .primary:hover {
+      color: white;
+      background: var(--green);
+    }
+    .primary:hover {
+      background: #094f40;
+    }
+    .outline,
+    select,
+    input {
+      background: white;
+      border: 1px solid #ccd8d3;
+      border-radius: 8px;
+      padding: 7px 12px;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      flex: none;
+      vertical-align: -3px;
+    }
+    #app {
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      height: calc(100dvh - 52px);
+    }
+    aside,
+    main {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+    }
+    aside {
+      background: #f4f6f4;
+      border-right: 1px solid var(--line);
+      padding: 21px 14px 12px;
+      gap: 12px;
+    }
+    .brand,
+    .row,
+    header,
+    footer,
+    .file,
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand {
+      font-size: 21px;
+      font-weight: 670;
+      letter-spacing: -0.6px;
+      padding: 0 8px 9px;
+    }
+    .mark {
+      width: 30px;
+      height: 30px;
+      color: var(--green);
+    }
+    aside > button,
+    nav button {
+      justify-content: flex-start;
+      width: 100%;
+    }
+    aside > .primary {
+      justify-content: center;
+      padding: 9px;
+    }
+    small,
+    .muted,
+    label {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .search {
+      padding: 0 9px;
+      gap: 6px;
+      color: var(--muted);
+    }
+    .search input {
+      background: transparent;
+      border: none;
+      width: 100%;
+      padding: 6px 0;
+    }
+    nav {
+      flex: 1;
+      overflow: auto;
+    }
+    nav small {
+      display: block;
+      margin: 17px 11px 7px;
+      font-size: 12px;
+    }
+    nav button {
+      padding: 10px 11px;
+      white-space: normal;
+      text-align: left;
+    }
+    .active {
+      background: #dfede6;
+      color: #105c48;
+      font-weight: 550;
+    }
+    aside > div:last-child {
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+    }
+    header {
+      min-height: 65px;
+      padding: 0 26px;
+      border-bottom: 1px solid var(--line);
+    }
+    header strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 15px;
+    }
+    .push {
+      margin-left: auto;
+    }
+    .dot:before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #369574;
+      margin-right: 7px;
+    }
+    .scroll {
+      overflow: auto;
+      flex: 1;
+    }
+    .wrap {
+      width: min(780px, calc(100% - 64px));
+      margin: auto;
+    }
+    .scroll > .wrap {
+      padding: 34px 0 24px;
+    }
+    .home .scroll {
+      display: flex;
+      flex: initial;
+      max-height: 65%;
+    }
+    .home {
+      justify-content: center;
+      position: relative;
+      padding-top: 66px;
+      overflow: auto;
+    }
+    .home header {
+      position: absolute;
+      top: 0;
+      width: 100%;
+    }
+    .home .wrap {
+      max-width: 690px;
+    }
+    .home .mark {
+      width: 50px;
+      height: 50px;
+    }
+    h1 {
+      font-size: 30px;
+      letter-spacing: -0.7px;
+      margin: 12px 0 8px;
+      font-weight: 600;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 15px;
+    }
+    h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+    }
+    p {
+      margin: 6px 0 14px;
+    }
+    .choices {
+      margin-top: 26px;
+      flex-wrap: wrap;
+    }
+    .choices button {
+      padding: 9px 14px;
+    }
+    .me {
+      margin: 0 0 28px auto;
+      background: var(--soft);
+      max-width: 85%;
+      width: fit-content;
+      padding: 13px 18px;
+      border-radius: 17px 17px 4px 17px;
+      white-space: pre-wrap;
+    }
+    .answer {
+      display: grid;
+      grid-template-columns: 31px 1fr;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .answer > div {
+      min-width: 0;
+      padding-top: 2px;
+    }
+    .answer p,
+    .me {
+      font-size: 15px;
+      line-height: 1.8;
+    }
+    .answer b + details {
+      margin-top: 10px;
+    }
+    details {
+      margin: 4px 0;
+      color: #4e655e;
+      font-size: 13px;
+    }
+    summary {
+      padding: 5px 0;
+      list-style: none;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary:after {
+      content: "›";
+      font-size: 18px;
+      line-height: 1;
+    }
+    details[open] summary:after {
+      transform: rotate(90deg);
+    }
+    pre,
+    code {
+      font:
+        13px/1.75 ui-monospace,
+        monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      background: #f4f6f5;
+      padding: 12px 15px;
+      border-radius: 9px;
+      margin: 6px 0;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 12px 0 20px;
+    }
+    td,
+    th {
+      padding: 7px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      background: #f5f7f6;
+      font-weight: 550;
+    }
+    .file,
+    .box {
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin: 12px 0;
+      flex-wrap: wrap;
+    }
+    .file > svg {
+      width: 25px;
+      height: 25px;
+      color: var(--green);
+    }
+    .file button,
+    .link {
+      color: var(--green);
+      font-weight: 550;
+    }
+    .warn {
+      background: #fff8ed;
+      border-color: #efd6ac;
+      color: #784718;
+    }
+    .danger {
+      color: #a13326;
+      background: #fff0ec;
+    }
+    .compose {
+      border: 1px solid #cbd9d2;
+      border-radius: 17px;
+      box-shadow: 0 3px 14px #123b2b0b;
+      padding: 12px 14px;
+      margin: 0 0 20px;
+    }
+    .compose:focus-within {
+      border-color: #4b927b;
+    }
+    textarea {
+      width: 100%;
+      resize: none;
+      border: none;
+      outline: 0;
+      padding: 4px 6px;
+      height: 65px;
+      background: none;
+      font-size: 15px;
+    }
+    .compose .row {
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .context {
+      border-top: 1px solid #e6ebe8;
+      padding: 10px 5px 0;
+      margin-top: 9px;
+      color: #526960;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    .context button {
+      padding: 2px 0;
+      font-size: 12px;
+      white-space: normal;
+      text-align: left;
+    }
+    .chip {
+      background: #f1f5f3;
+      padding: 5px 9px;
+      border-radius: 7px;
+      display: inline-block;
+      font-size: 13px;
+      margin: 2px 5px 7px 0;
+    }
+    footer {
+      height: 52px;
+      background: #172d2a;
+      color: white;
+      padding: 0 20px;
+      font-size: 13px;
+      gap: 7px;
+    }
+    footer span {
+      color: #acc4bb;
+    }
+    footer select,
+    footer button {
+      background: #29413e;
+      color: white;
+      border: none;
+    }
+    footer button:hover {
+      background: #38534d;
+    }
+    footer .on {
+      background: #d5f2e4;
+      color: #103c30;
+    }
+    dialog {
+      width: min(510px, 94%);
+      padding: 26px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      color: inherit;
+      box-shadow: 0 20px 70px #082c201f;
+      overflow-wrap: anywhere;
+    }
+    dialog::backdrop {
+      background: #15292344;
+    }
+    dialog input,
+    dialog select {
+      display: block;
+      width: 100%;
+      margin: 5px 0 15px;
+    }
+    dialog .row {
+      flex-wrap: wrap;
+    }
+    #menu {
+      display: none;
+    }
+    @media (max-width: 940px) {
+      #app {
+        grid-template-columns: 202px minmax(0, 1fr);
+      }
+      .wrap {
+        width: calc(100% - 36px);
+      }
+      aside {
+        padding: 15px 9px;
+      }
+      footer span {
+        display: none;
+      }
+    }
+    @media (max-width: 760px) {
+      #app {
+        display: flex;
+        flex-direction: column;
+      }
+      main {
+        flex: 1;
+      }
+      aside {
+        display: none;
+        position: fixed;
+        inset: 0 auto 52px 0;
+        width: 245px;
+        z-index: 2;
+        box-shadow: 12px 0 60px #1235;
+      }
+      aside.show {
+        display: flex;
+      }
+      #menu {
+        display: flex;
+      }
+      header,
+      footer {
+        padding: 0 7px;
+        gap: 3px;
+      }
+      footer b,
+      header small {
+        display: none;
+      }
+      footer button,
+      footer select {
+        padding: 6px;
+      }
+      footer select {
+        max-width: 39vw;
+      }
+      .compose {
+        margin-bottom: 8px;
+        padding: 7px;
+      }
+      textarea {
+        height: 46px;
+      }
+      .home .scroll {
+        flex: 1;
+      }
+      .answer {
+        display: block;
+      }
+      .answer > .mark {
+        display: none;
+      }
+    }
+  </style>
+  <div id="app"></div>
+  <dialog id="modal"></dialog>
+  <footer>
+    <b>设计评审</b><span>仅模拟 · 虚构材料</span>
+    <button id="desktop" onclick="mode(false)">桌面</button
+    ><button id="web" onclick="mode(true)">浏览器</button>
+    <span class="push" id="count"></span>
+    <button aria-label="上一稿" onclick="step(-1)">←</button>
+    <select
+      id="scenes"
+      aria-label="交互状态"
+      onchange="go(this.value)"
+    ></select>
+    <button aria-label="下一稿" onclick="step(1)">→</button>
+  </footer>
+  <script>
+    const paths = {
+      plus: "M12 5v14M5 12h14",
+      folder: "M3 19V5h7l2 3h9v11z",
+      search: "M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
+      file: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4",
+      up: "M12 20V4m-7 7 7-7 7 7",
+      stop: "M6 6h12v12H6z",
+      menu: "M3 5h18v14H3zM9 5v14",
+      check: "M4 12l5 5L20 6",
+      settings:
+        "M3 7h5m4 0h9M3 17h10m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+      terminal: "M4 5l7 7-7 7m9 0h7",
+      clip: "M8 13l7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9M7 14l9-9",
+    };
+    const icon = (k) =>
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      paths[k] +
+      '"/></svg>';
+    const mark =
+      '<svg class="mark" viewBox="0 0 32 32" fill="currentColor"><path d="M2 4h9v17H2zM13 4h17v9H13zM21 15h9v14h-9zM2 23h17v6H2z"/><path fill="#cd8c45" d="M13 15h6v6h-6z"/></svg>';
+    const groups = {
+      "办公 · 整理会议笔记": {
+        first: "首次启动",
+        setup: "连接模型",
+        auth: "鉴权失败",
+        draft: "返回草稿",
+        material: "添加材料",
+        writing: "正在整理",
+        done: "纪要与文件",
+        resume: "浏览器接续",
+        edited: "改写与差异",
+      },
+      "开发 · 修复空值错误": {
+        home: "新建会话",
+        project: "打开项目",
+        run: "跟随 CLI 运行",
+        test: "测试与修改",
+        fail: "测试失败",
+        missing: "工具链缺失",
+      },
+      权限与停止: {
+        ask: "等待确认",
+        allow: "允许一次",
+        deny: "拒绝",
+        expired: "确认失效",
+        other: "另一端已答复",
+        stopping: "正在停止",
+        stopped: "已停止",
+      },
+      异常与恢复: {
+        busy: "目录占用",
+        lost: "目录失效",
+        offline: "断线重连",
+        receipt: "回执丢失",
+        interrupt: "上次中断",
+        moved: "成果已移动",
+        create: "目录创建失败",
+        general: "通用设置",
+        remove: "删除会话",
+      },
+    };
+    const names = Object.assign({}, ...Object.values(groups)),
+      keys = Object.keys(names);
+    for (const [label, items] of Object.entries(groups))
+      scenes.innerHTML +=
+        '<optgroup label="' +
+        label +
+        '">' +
+        Object.entries(items)
+          .map(([k, v]) => '<option value="' + k + '">' + v + "</option>")
+          .join("") +
+        "</optgroup>";
+    let s = "first",
+      browser = false;
+    const office =
+        "整理成会议纪要，把负责人和期限列成表格，缺失信息写待确认，保存为会议纪要.md。",
+      dev = "找出空值报错的原因，修复并运行相关测试。",
+      again = "把待确认事项放到最后。";
+    const parentPath = "~/Documents/Luban 工作区",
+      work = parentPath + "/20261229-a7c2",
+      repo = "~/Projects/harbor";
+    const btn = (label, target, cls = "") =>
+      '<button class="' +
+      cls +
+      '" onclick="go(\'' +
+      target +
+      "')\">" +
+      label +
+      "</button>";
+    const act = (label, action, cls = "") =>
+      '<button class="' +
+      cls +
+      '" onclick="' +
+      action +
+      '">' +
+      label +
+      "</button>";
+    const has = (...list) => list.includes(s);
+    function mode(value) {
+      browser = value;
+      render();
+    }
+    let stopSource = "run",
+      localDraft,
+      attached = false;
+    function go(key) {
+      unconnectedProject = false;
+      if (key === "stopping") stopSource = has("ask", "writing") ? s : "run";
+      if (key === "stopped" && s !== "stopping") stopSource = "run";
+      if (
+        ["setup", "auth", "draft", "material"].includes(key) &&
+        has("first", "setup", "auth", "draft", "home", "material")
+      )
+        localDraft = document.querySelector("textarea").value;
+      else localDraft = undefined;
+      if (key === "material") attached = true;
+      else if (!["setup", "auth", "draft"].includes(key)) attached = false;
+      modal.close();
+      s = key;
+      if (key === "resume") browser = true;
+      render();
+    }
+    function step(n) {
+      go(keys[(keys.indexOf(s) + n + keys.length) % keys.length]);
+    }
+    function popup(title, body) {
+      modal.innerHTML =
+        '<div class="row"><h2>' +
+        title +
+        "</h2>" +
+        act("关闭", "modal.close()", "push") +
+        "</div>" +
+        body;
+      modal.showModal();
+    }
+    function info(body) {
+      popup("设计演示", body);
+    }
+    const more = (label, body, open = false) =>
+      "<details " +
+      (open ? "open" : "") +
+      "><summary>" +
+      label +
+      "</summary><pre>" +
+      body +
+      "</pre></details>";
+    const me = (t) => '<div class="me">' + t + "</div>";
+    const reply = (t) =>
+      '<div class="answer">' + mark + "<div><b>Luban</b>" + t + "</div></div>";
+    const note = (title, body = "", actions = "") =>
+      '<div class="box warn"><h3>' +
+      title +
+      "</h3>" +
+      body +
+      '<div class="row">' +
+      actions +
+      "</div></div>";
+    const locate = act("打开所在文件夹", "locateFile()", "push link");
+    function locateFile() {
+      if (s === "moved") return info("请在桌面重新定位会议纪要.md。");
+      popup(
+        "所在文件夹",
+        "<p>" +
+          (browser ? "由已配对的桌面应用打开" : "在系统文件管理器中打开") +
+          "</p><pre>" +
+          directory +
+          "\n  └ " +
+          (coding ? "src/label.ts" : "会议纪要.md") +
+          "</pre><small>仅为示意，不访问本机文件。</small>",
+      );
+    }
+    function file(path, status) {
+      return (
+        '<div class="file">' +
+        icon("file") +
+        "<div><b>" +
+        path +
+        "</b><br><small>" +
+        status +
+        "</small></div>" +
+        locate +
+        "</div>"
+      );
+    }
+    let unconnectedProject = false;
+    function pickProject() {
+      const pending = initial;
+      go(s === "lost" ? "test" : "project");
+      if (pending) {
+        unconnectedProject = true;
+        render();
+      }
+    }
+    function choose() {
+      popup(
+        "选择文件夹",
+        "<p>" +
+          (browser
+            ? "请在已配对的桌面应用中选择文件夹。"
+            : "将打开系统文件夹选择器。") +
+          "</p><small>模拟选择 · " +
+          repo +
+          '</small><div class="row">' +
+          act("取消", "modal.close()", "push") +
+          act("选择 harbor", "pickProject()", "primary") +
+          "</div>",
+      );
+    }
+    const selectProject = act(
+      icon("folder") + "打开项目",
+      "choose()",
+      "outline",
+    );
+    const intro =
+      "Luban 会直接读写工作目录，以你的系统账号运行命令。脚本可能访问其他文件或网络，请只处理可信项目。";
+    let coding, directory, running, initial;
+    function settings() {
+      popup(
+        "连接模型",
+        '<label>服务商与模型<select><option>OpenAI · gpt-6-luna</option></select></label><p>发送至 <code>api.openai.com</code></p><label>API Key<input disabled value="••••••••  演示凭据"></label><small>请求可能包含对话、材料和工具结果。密钥由本机系统保护。</small>' +
+          (s === "auth"
+            ? note("验证失败 · 401", "请检查密钥后重试。草稿已保留。")
+            : "") +
+          '<p></p><div class="row">' +
+          act("取消", "modal.close()", "push") +
+          act("测试并保存", "saveModel()", "primary") +
+          "</div>",
+      );
+    }
+    function saveModel() {
+      if (unconnectedProject) {
+        const value = document.querySelector("textarea").value;
+        go("project");
+        document.querySelector("textarea").value = value;
+      } else if (initial) go("draft");
+      else modal.close();
+    }
+    function general() {
+      popup(
+        "通用设置",
+        '<h3>默认工作区</h3><div class="row"><code>' +
+          parentPath +
+          "</code>" +
+          act(
+            "更改",
+            `info('系统选择器 · 仅影响之后直接开始的新会话。')`,
+            "outline",
+          ) +
+          '</div><p class="muted">更改后，已有会话仍使用原目录。</p><hr><p>' +
+          intro +
+          '</p><div class="row">' +
+          act("模型设置", "settings()", "outline") +
+          (browser
+            ? "<small>浏览器已配对</small>"
+            : btn("在浏览器中打开", "resume", "outline")) +
+          "</div><p></p><small>Luban 0.1.0</small>",
+      );
+    }
+    function historyActions() {
+      popup(
+        "会话选项",
+        running
+          ? "<p>运行中须先停止，才能删除会话。</p>" +
+              btn("停止", "stopping", "danger")
+          : '<label>会话标题<input value="' +
+              document.querySelector("header strong").textContent +
+              '"></label>' +
+              act(
+                "重命名",
+                `document.querySelector('header strong').textContent=modal.querySelector('input').value;modal.close()`,
+                "outline",
+              ) +
+              act("删除会话", "removeDialog()", "danger"),
+      );
+    }
+    function removeDialog() {
+      popup(
+        "删除这段会话？",
+        "<p>会话历史将被删除，工作目录中的材料和成果都会保留。</p>" +
+          act("取消", "modal.close()", "outline") +
+          btn("删除会话", "home", "danger"),
+      );
+    }
+    function start() {
+      return (
+        mark +
+        "<h1>" +
+        (initial
+          ? "欢迎使用 Luban"
+          : s === "project"
+            ? "在 harbor 中开始"
+            : "今天要做什么？") +
+        "</h1>" +
+        (initial
+          ? "<p>" +
+            intro +
+            "</p>" +
+            " <small>可以先写草稿，连接后手动发送。</small>"
+          : s === "project"
+            ? "<p>新会话与项目中的其他会话共享文件，各自保留对话。</p>"
+            : '<p class="muted">直接开始会使用独立文件夹。添加材料或首次发送时创建。</p>') +
+        '<div class="row choices">' +
+        btn(
+          (s === "project" ? "" : icon("check")) + "直接开始",
+          initial ? "first" : "home",
+          s === "project" ? "outline" : "active",
+        ) +
+        (s === "project"
+          ? btn(icon("check") + "harbor", "project", "active")
+          : selectProject) +
+        (!initial ? act("最近项目 ⌄", "recent()") : "") +
+        "</div>"
+      );
+    }
+    function recent() {
+      popup(
+        "最近项目",
+        '<div class="row">' +
+          btn(icon("folder") + repo, "project", "outline") +
+          act(
+            "移除",
+            `modal.innerHTML='<p>已移除快捷入口，文件仍在原处。</p><button onclick=modal.close()>关闭</button>'`,
+            "push",
+          ) +
+          "</div>",
+      );
+    }
+    function minutes() {
+      const rows = [
+        "<tr><td>场地确认</td><td>蓝组</td><td>周三</td></tr>",
+        "<tr><td>清点道具</td><td>绿组</td><td>待确认</td></tr>",
+        "<tr><td>彩排</td><td>橙组</td><td>周五</td></tr>",
+      ];
+      const log = more(
+        icon("file") + "已读取　会议笔记.txt",
+        "read · 会议笔记.txt\n蓝组周三确认场地。绿组清点道具。橙组周五彩排。",
+      );
+      if (has("stopping", "stopped"))
+        return (
+          me(office) +
+          reply(log + "<p>会议纪要.md 的写入结果未知，请检查工作目录。</p>")
+        );
+      if (s === "writing")
+        return (
+          me(office) +
+          reply(
+            log +
+              '<p>绿组还没定下清点道具的时间，我会把期限标为「待确认」。</p><span class="dot">正在写入 会议纪要.md …</span>',
+          )
+        );
+      return (
+        me(office) +
+        reply(
+          log +
+            more(
+              icon("check") + "已写入　会议纪要.md",
+              "write · 会议纪要.md\n写入成功",
+            ) +
+            "<p>纪要已保存。三项安排中，只有绿组的期限还需要确认。</p><table><tr><th>事项</th><th>负责人</th><th>期限</th></tr>" +
+            rows.join("") +
+            "</table>" +
+            file("会议纪要.md", "已写入 · Markdown"),
+        ) +
+        (s === "edited"
+          ? me(again) +
+            reply(
+              "<p>已把绿组的道具清点移到表格末尾。</p>" +
+                more(
+                  "查看差异 · 会议纪要.md",
+                  '<span style="color:#a13326">− | 清点道具 | 绿组 | 待确认 |</span>\n  | 彩排 | 橙组 | 周五 |\n<span style="color:#116951">+ | 清点道具 | 绿组 | 待确认 |</span>',
+                  true,
+                ) +
+                file("会议纪要.md", "已更新"),
+            )
+          : "")
+      );
+    }
+    function codeFlow() {
+      const log =
+        more(
+          icon("search") + "已查找　formatLabel",
+          "grep · formatLabel · src/\nsrc/label.ts:4",
+        ) +
+        more(
+          icon("file") + "已读取　src/label.ts",
+          "read · src/label.ts\nreturn value.trim()",
+        );
+      const change = more(
+        icon("check") + "已编辑　src/label.ts　+1 −1",
+        '<span style="color:#a13326">− return value.trim()</span>\n<span style="color:#116951">+ return value?.trim() ?? ""</span>',
+        has("test", "lost"),
+      );
+      const test = more(
+        icon("terminal") +
+          "npm test　" +
+          (has("test", "lost") ? "成功 · 退出码 0" : "失败 · 退出码 1"),
+        "$ npm test\n" +
+          (has("test", "lost")
+            ? "PASS label.test.ts · 8 passed"
+            : 'FAIL label.test.ts · empty label\nExpected "—", received ""') +
+          "\n部分输出已截断",
+        true,
+      );
+      return (
+        "<small>从 CLI 发起 · harbor</small>" +
+        me(dev) +
+        reply(
+          log +
+            "<p>传入空值时，调用 trim() 会报错。我给空值加了默认返回值。</p>" +
+            change +
+            file("src/label.ts", "已编辑") +
+            (s === "missing"
+              ? note(
+                  "测试未执行",
+                  "没有找到 npm。请检查本机工具链，再手动发起测试。",
+                )
+              : has("test", "fail", "lost")
+                ? test +
+                  "<p>" +
+                  (has("test", "lost")
+                    ? "8 项测试全部通过。"
+                    : "还剩 1 项失败。空标签应显示破折号，当前返回了空字符串。") +
+                  "</p>"
+                : s === "run"
+                  ? more(
+                      icon("terminal") + "正在运行　npm test",
+                      "$ npm test\nRUN label.test.ts …",
+                      true,
+                    )
+                  : "<small>npm test · " +
+                    (s === "stopped"
+                      ? "已停止，未取得退出码"
+                      : "最后记录为运行中") +
+                    "</small>"),
+        )
+      );
+    }
+    function approval() {
+      const action = more(
+        "查看命令和完整路径",
+        "$ rm -rf ./fixtures/originals\n" + repo + "/fixtures/originals",
+      );
+      return (
+        me("整理测试样本，清理临时文件。") +
+        reply(
+          "<p>发现一份原始样本目录，无法判断它是否属于临时文件。</p>" +
+            action +
+            (s === "ask"
+              ? note(
+                  "要删除 fixtures/originals 下的所有原件吗？",
+                  "<p>这会删除整个目录及其内容，无法从废纸篓恢复。你只要求清理临时文件。</p>",
+                  btn("拒绝", "deny", "outline") +
+                    btn("允许一次", "allow", "danger"),
+                )
+              : s === "allow"
+                ? "<p>已允许一次 · 仅限本次目标和命令。</p>" +
+                  more(
+                    icon("terminal") + "删除成功 · 退出码 0",
+                    "$ rm -rf ./fixtures/originals\nexit 0",
+                  )
+                : note(
+                    has("stopping", "stopped")
+                      ? "确认已取消"
+                      : s === "other"
+                        ? "另一端已拒绝"
+                        : s === "expired"
+                          ? "确认超时，已失效"
+                          : "已拒绝",
+                    "未执行删除，原件保留。",
+                  )),
+        )
+      );
+    }
+    function render() {
+      scenes.value = s;
+      count.textContent = keys.indexOf(s) + 1 + " / " + keys.length;
+      desktop.className = browser ? "" : "on";
+      web.className = browser ? "on" : "";
+      initial = unconnectedProject || has("first", "setup", "auth");
+      const home =
+        initial ||
+        has(
+          "home",
+          "draft",
+          "material",
+          "general",
+          "project",
+          "create",
+          "busy",
+        );
+      coding =
+        keys.indexOf(s) >= keys.indexOf("project") &&
+        !has("moved", "create", "general", "remove");
+      const stopping = has("stopping", "stopped");
+      if (stopping) coding = stopSource !== "writing";
+      directory = coding ? repo : work;
+      const approvalScene =
+        (stopping && stopSource === "ask") ||
+        has("ask", "allow", "deny", "expired", "other");
+      running = has("writing", "run", "ask", "stopping");
+      const blocked = has(
+        "stopping",
+        "lost",
+        "offline",
+        "receipt",
+        "busy",
+        "ask",
+      );
+      const title = home
+        ? "新建会话"
+        : approvalScene
+          ? "整理测试样本"
+          : coding
+            ? "找出空值报错的原因"
+            : "整理成会议纪要";
+      const status = {
+        writing: "正在写入纪要",
+        run: "正在运行 npm test",
+        ask: "等待确认",
+        stopping: "正在停止",
+        offline: "连接中断",
+        interrupt: "上次中断",
+        stopped: "已停止",
+        receipt: "正在核对回执",
+      }[s];
+      const draft =
+        (initial && !unconnectedProject) || has("draft", "material", "create")
+          ? office
+          : has("project", "busy")
+            ? dev
+            : s === "resume"
+              ? again
+              : "";
+      const send = initial
+        ? "setup"
+        : s === "resume"
+          ? "edited"
+          : coding
+            ? "run"
+            : home
+              ? "writing"
+              : "edited";
+      const history = initial
+        ? '<p class="muted">发送后，会话会出现在这里。</p>'
+        : "<small>今天</small>" +
+          btn("整理成会议纪要", "done", !home && !coding ? "active" : "") +
+          btn(
+            "找出空值报错的原因",
+            "run",
+            !home && coding && !approvalScene ? "active" : "",
+          ) +
+          btn("整理测试样本", "ask", approvalScene ? "active" : "") +
+          "<small>昨天</small>" +
+          btn("核对场地清单", "home");
+      const notices = {
+        busy: note(
+          "harbor 正被另一会话使用",
+          "草稿已保留，不会自动排队。可在独立目录开始。",
+          btn("查看占用会话", "run", "link"),
+        ),
+        lost: note(
+          "原目录已移动或被替换",
+          "仍可阅读历史。请重新定位并核实原目录后再继续。",
+          act("重新定位", "choose()", "link"),
+        ),
+        offline: note(
+          "正在重新连接本机应用",
+          "当前进度未知，任务可能仍在运行。重连后读取最新状态，不会重发。",
+          btn("重新连接", "run", "link"),
+        ),
+        receipt: note(
+          "尚未收到发送回执",
+          "请先核对原会话，避免重复执行。",
+          btn("查看最新状态", "run", "link"),
+        ),
+        interrupt: note(
+          "上次运行中断，请检查工作目录后再继续",
+          "测试结果未知。已写文件保留，旧确认失效，不会自动重跑。",
+          locate,
+        ),
+        stopping: note(
+          "正在停止…",
+          "等待命令和本次运行结束。待确认请求已失效，已写文件保留。",
+        ),
+        stopped: note(
+          "已停止",
+          "已写文件保留，未处理的补充要求已清除。",
+          locate,
+        ),
+        moved: note(
+          "原位置找不到会议纪要.md",
+          "文件可能已移动。",
+          act(
+            "重新定位",
+            `info('通过桌面文件选择器查找会议纪要.md。')`,
+            "link",
+          ),
+        ),
+        create: note(
+          "无法创建工作目录",
+          "请检查写入权限或更改默认位置，草稿已保留。",
+          act("更改默认位置", "general()", "link"),
+        ),
+      };
+      const content = home
+        ? start()
+        : approvalScene
+          ? approval()
+          : coding
+            ? codeFlow()
+            : minutes();
+      app.innerHTML = `<aside><div class="brand">${mark} Luban ${act("×", "document.querySelector('aside').classList.remove('show')", "push close")}</div>
+${btn(icon("plus") + "新建会话", initial ? "first" : "home", "primary")}
+<div class="row search">${icon("search")}<input aria-label="筛选会话" placeholder="按标题筛选" oninput="filterTitles(this.value)"></div>
+<nav>${history}</nav><div class="row">${act(icon("settings") + "设置", "general()")}<small class="push">0.1.0</small></div></aside>
+<main class="${home ? "home" : ""}"><header><button id="menu" aria-label="会话列表" onclick="document.querySelector('aside').classList.toggle('show')">${icon("menu")}</button><strong>${title}</strong>${home ? "" : act("···", "historyActions()")}<small class="push ${s === "offline" ? "" : "dot"}">${browser ? "浏览器 · " + (s === "offline" ? "已断开" : "已配对") : "桌面 · " + (s === "offline" ? "连接中断" : "本机")}</small></header>
+<div class="scroll"><div class="wrap">${content}</div></div>
+<div class="wrap">${notices[s] || ""}
+${status ? '<div class="row" style="margin:0 0 8px"><b>' + status + "</b>" + (running && s !== "stopping" ? btn(icon("stop") + "停止", "stopping", "push danger") : "") + "</div>" : ""}
+<div class="compose">${attached ? '<div class="chip">' + icon("file") + " 会议笔记.txt · 已复制，原件保留</div>" : ""}
+<textarea aria-label="要求" ${blocked ? "disabled" : ""} placeholder="${blocked ? "暂时不能发送" : home ? "描述你想完成的工作…" : "继续提问或补充要求…"}"></textarea>
+<div class="row">${running || blocked ? "<small>" + (s === "ask" ? "请在确认卡中选择，输入文字无法授权。" : running ? "关闭窗口不会停止运行。" : "已保留当前会话") + "</small>" : act(icon("clip") + "添加材料", "addMaterial()") + (unconnectedProject ? act("连接模型", "settings()", "push primary") : btn(icon("up") + (initial ? "连接模型" : s === "resume" ? "发送追问" : "发送"), send, "push primary"))}
+</div><div class="row context">${icon("folder")}${directory}${home && !coding && !attached ? " · 待创建" : ""}
+${act(initial ? "未连接模型 ⌄" : "OpenAI · gpt-6-luna · api.openai.com ⌄", "settings()", "push")}</div></div></div></main>`;
+      document.querySelector("textarea").value = localDraft ?? draft;
+      if (has("writing", "run"))
+        document
+          .querySelector(".compose .row")
+          .insertAdjacentHTML(
+            "beforeend",
+            act("补充要求", "supplement()", "push link"),
+          );
+      if (s === "stopping")
+        document.querySelector(".compose").before(
+          Object.assign(document.createElement("div"), {
+            innerHTML: btn("演示停止完成 →", "stopped", "link"),
+          }),
+        );
+      if (status)
+        document
+          .querySelector("nav .active")
+          ?.insertAdjacentHTML(
+            "beforeend",
+            '<small style="margin:0">' + status + "</small>",
+          );
+      if (
+        has(
+          "edited",
+          "ask",
+          "interrupt",
+          "stopping",
+          "stopped",
+          "test",
+          "fail",
+          "missing",
+        )
+      )
+        document.querySelector(".scroll").scrollTop = 9999;
+      if (has("setup", "auth")) settings();
+      if (s === "general") general();
+      if (s === "remove") removeDialog();
+      if (has("writing", "run", "done", "resume"))
+        document.querySelector(".scroll").scrollTop = 9999;
+    }
+    function supplement() {
+      popup(
+        "补充要求 · P3 交互预览",
+        '<input value="保留现有公开接口" aria-label="补充内容"><p>当前轮及工具结束后介入，已启动的命令不受影响。</p>' +
+          act("调整当前要求", "accepted(false)", "outline") +
+          "<p>等当前工作完成，再处理补充要求。</p>" +
+          act("完成后继续", "accepted(true)", "outline"),
+      );
+    }
+    function accepted(later) {
+      modal.close();
+      document.querySelector(".compose textarea").value = "";
+      document
+        .querySelector(".compose")
+        .insertAdjacentHTML(
+          "afterbegin",
+          "<small>Pi 已接收 · " +
+            (later ? "完成后继续" : "调整当前要求") +
+            "</small>",
+        );
+    }
+    function filterTitles(value) {
+      document
+        .querySelectorAll("nav button")
+        .forEach(
+          (b) =>
+            (b.style.display = b.textContent.includes(value) ? "" : "none"),
+        );
+    }
+    function attachHere() {
+      if (has("draft", "home")) return go("material");
+      attached = true;
+      modal.close();
+      const t = document.querySelector("textarea").value;
+      render();
+      document.querySelector("textarea").value = t;
+    }
+    function addMaterial() {
+      popup(
+        "添加文本材料",
+        "<p>仅复制选中的文件到 " +
+          directory +
+          '，保留外部原件。遇到同名文件将另存。</p><div class="row">' +
+          act("取消", "modal.close()", "push") +
+          act("添加会议笔记.txt", "attachHere()", "primary") +
+          "</div>",
+      );
+    }
+    render();
+  </script>
+  <style>
+    @media (min-width: 761px) {
+      .close {
+        display: none;
+      }
+    }
+  </style>
+</html>
