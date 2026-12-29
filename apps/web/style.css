@@ -253,3 +253,19 @@ strong,
   max-height: 25vh;
   overflow: auto;
 }
+dialog {
+  margin: auto;
+  width: min(92%, 440px);
+  border-radius: 18px;
+  background: var(--raised);
+  color: var(--ink);
+  padding: 18px;
+}
+dialog::backdrop {
+  background: #0005;
+}
+aside input {
+  padding: 5px 10px;
+  background: transparent;
+  border: none;
+}

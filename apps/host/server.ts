@@ -110,15 +110,23 @@ export async function listen(
       return {};
     },
   );
+  api.post<{ Body: { action: string; id: string; title: string } }>(
+    "/api/history",
+    async ({ body }) => {
+      if (!work) throw Error();
+      if (body.action === "rename") work.rename(body.id, body.title);
+      else if (body.action === "delete") work.remove(body.id);
+      else throw Error();
+      return {};
+    },
+  );
   api.setErrorHandler((err, __, res) =>
-    res
-      .code(400)
-      .send({
-        message:
-          err instanceof Notice
-            ? err.message
-            : "无法完成操作，请核对工作目录、会话状态和模型设置。",
-      }),
+    res.code(400).send({
+      message:
+        err instanceof Notice
+          ? err.message
+          : "无法完成操作，请核对工作目录、会话状态和模型设置。",
+    }),
   );
   api.get<{ Querystring: { id?: string } }>(
     "/api/state",
@@ -126,9 +134,12 @@ export async function listen(
       connection: link?.status(),
       parent: work?.folders.parent,
       projects: work?.folders.list(),
-      warning: work?.folders.warning,
+      warning: work?.warning || work?.folders.warning,
       history: work?.history(),
-      view: query.id ? work?.view(query.id) : undefined,
+      view:
+        query.id && work?.history().some((e) => e.id === query.id)
+          ? work?.view(query.id)
+          : undefined,
     }),
   );
   api.post<{

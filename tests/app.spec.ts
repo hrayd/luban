@@ -81,6 +81,15 @@ test("desktop and browser share one Pi run", async () => {
     await desktop.getByRole("button", { name: "拒绝" }).click();
     await expect(web.getByText("已保留原件")).toBeVisible();
     expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
+    await web.getByLabel("会话选项").click();
+    await web.getByLabel("会话标题").fill("道具清单");
+    await web.getByText("重命名").click();
+    await desktop.getByLabel("按标题筛选").fill("道具");
+    await expect(desktop.locator("nav button")).toHaveText("道具清单");
+    await desktop.getByLabel("会话选项").click();
+    await desktop.getByText("删除会话", { exact: true }).click();
+    await expect(web.locator("nav button")).toHaveCount(0);
+    expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
     const replay = await browser.newPage();
     await replay.goto(ticket);
     await expect(replay.getByText(/连接失效/)).toBeVisible();

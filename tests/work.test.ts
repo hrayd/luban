@@ -118,3 +118,44 @@ test("projects, changed defaults, relocated originals and replacement", async ()
   await vi.waitFor(() => expect(next.view(id).running).toBe(false));
   expect(next.view(id).messages.filter((m) => m.role === "你")).toHaveLength(2);
 });
+test("independent project history and safe deletion, damaged indexes remain intact", async () => {
+  const root = mkdtempSync(join(tmpdir(), "luban-")),
+    data = join(root, "private"),
+    folder = join(root, "demo");
+  mkdirSync(folder);
+  const open = () => new Work(data, "unused", () => {});
+  const w = open(),
+    f = w.folders.choose(folder);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async () => answer("测试回复")),
+  );
+  const start = (text: string) =>
+    w.start(text, "fake", undefined, undefined, f.id);
+  const a = start("甲");
+  expect(() => w.remove(a)).toThrow("停止");
+  w.rename(a, "排练");
+  await vi.waitFor(() => expect(w.view(a).running).toBe(false));
+  const b = start("乙");
+  await vi.waitFor(() => expect(w.view(b).running).toBe(false));
+  const x = open();
+  expect(x.view(a).title).toBe("排练");
+  expect(x.view(b).messages[0].text).toBe("乙");
+  expect(x.view(a).messages[0].text).toBe("甲");
+  writeFileSync(join(folder, "成果.md"), "虚构");
+  x.remove(a);
+  expect(
+    open()
+      .history()
+      .map((h) => h.id),
+  ).toEqual([b]);
+  expect(readFileSync(join(folder, "成果.md"), "utf8")).toBe("虚构");
+  for (const name of ["folders.json", "history.json"]) {
+    const file = join(data, name);
+    writeFileSync(file, "{broken");
+    const bad = open();
+    expect(bad.warning || bad.folders.warning).toContain("恢复");
+    expect(() => bad.start("测试", "fake")).toThrow();
+    expect(readFileSync(file, "utf8")).toBe("{broken");
+  }
+});

@@ -1,6 +1,7 @@
 export type Entry = {
   id: string;
   cwd: string;
+  status?: string;
   title: string;
   interrupted: boolean;
 };

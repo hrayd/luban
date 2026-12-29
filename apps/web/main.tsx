@@ -18,7 +18,13 @@ async function refresh() {
     const state = await request(
       "/state" + (current ? "?id=" + encodeURIComponent(current) : ""),
     );
-    if (n === seq) set({ state });
+    if (n === seq) {
+      if (current && !state.view) {
+        current = sessionStorage.current = "";
+        set({ error: "原会话已移除或索引不可用。" });
+      }
+      set({ state });
+    }
   } catch {
     set({ error: "读取失败，请刷新或从应用菜单重新打开。" });
   }
@@ -34,6 +40,8 @@ function Desk() {
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
   const [project, choose] = useState<{ id: string; cwd: string }>();
+  const [filter, filterBy] = useState("");
+  const options = useRef<HTMLDialogElement>(null);
   const [collapsed, collapse] = useState(false);
   const [theme, setTheme] = useState(
     () =>
@@ -65,7 +73,13 @@ function Desk() {
     set({ error: "" });
     try {
       const result = await request("/" + url, { id: v?.id, ...data });
-      if (url === "send") {
+      if (
+        url === "history" &&
+        (data as { action: string }).action === "delete"
+      ) {
+        type("");
+        home();
+      } else if (url === "send") {
         type("");
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
@@ -118,20 +132,31 @@ function Desk() {
             ))}
           </details>
         )}
-        <small>历史会话</small>
+        <input
+          type="search"
+          aria-label="按标题筛选"
+          placeholder="搜索会话"
+          value={filter}
+          onChange={(e) => filterBy(e.target.value)}
+        />
         <nav>
-          {state.history.map((h) => (
-            <button
-              key={h.id}
-              className={v?.id === h.id ? "active" : ""}
-              onClick={() => {
-                show(false);
-                select(h.id);
-              }}
-            >
-              {h.title}
-            </button>
-          ))}
+          {state.history
+            .filter((h) =>
+              h.title.toLowerCase().includes(filter.trim().toLowerCase()),
+            )
+            .map((h) => (
+              <button
+                key={h.id}
+                className={v?.id === h.id ? "active" : ""}
+                onClick={() => {
+                  show(false);
+                  select(h.id);
+                }}
+              >
+                {h.status && <small>{h.status}　</small>}
+                {h.title}
+              </button>
+            ))}
         </nav>
         <button onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
           {theme === "light" ? "☾　深色主题" : "☼　浅色主题"}
@@ -146,6 +171,50 @@ function Desk() {
             </button>
           )}
           <span>{v?.title || "新建会话"}</span>
+          {v && (
+            <>
+              <button
+                aria-label="会话选项"
+                onClick={() => options.current?.showModal()}
+              >
+                ···
+              </button>
+              <dialog ref={options} key={v.id}>
+                <form
+                  method="dialog"
+                  onSubmit={(e) => {
+                    const action = (
+                      e.nativeEvent as SubmitEvent
+                    ).submitter?.getAttribute("value");
+                    if (action === "rename" || action === "delete")
+                      void act("history", {
+                        action,
+                        title: new FormData(e.currentTarget).get("title"),
+                      });
+                  }}
+                >
+                  <label>
+                    会话标题
+                    <input
+                      name="title"
+                      maxLength={120}
+                      defaultValue={v.title}
+                    />
+                  </label>
+                  <button value="rename">重命名</button>
+                  <p>
+                    {v.running
+                      ? "运行中，请先停止再删除。"
+                      : "删除会话将移除历史，保留工作目录中的文件。"}
+                  </p>
+                  <button disabled={v.running || busy} value="delete">
+                    删除会话
+                  </button>
+                  <button value="cancel">取消</button>
+                </form>
+              </dialog>
+            </>
+          )}
           <button onClick={() => show(true)}>
             {c.configured
               ? c.persistent
