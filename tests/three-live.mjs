@@ -38,7 +38,7 @@ try {
   });
   const desk = await app.firstWindow();
   step = "custom connection";
-  await desk.getByText("连接模型服务").click();
+  await desk.getByText("连接模型").click();
   await desk.getByText("自定义 API").click();
   await desk.getByLabel("显示名").fill("云桥演练");
   await desk.getByLabel("协议").selectOption("openai-responses");
@@ -46,7 +46,9 @@ try {
   await desk.getByLabel("模型 ID").fill(model);
   await desk.getByLabel("API Key").fill(key);
   await desk.getByText("测试并保存").click();
-  await desk.getByText("已验证 · 已保存").waitFor({ timeout: 40000 });
+  await desk
+    .locator('button.model[title*="已验证 · 已保存"]')
+    .waitFor({ timeout: 40000 });
   assert(!readFileSync(join(data, "connection.bin")).includes(key));
   await app.close();
   app = await _electron.launch({
@@ -54,7 +56,7 @@ try {
     args: ["--user-data-dir=" + data],
   });
   const desktop = await app.firstWindow();
-  await desktop.getByText("已验证 · 已保存").waitFor();
+  await desktop.locator('button.model[title*="已验证 · 已保存"]').waitFor();
   await desktop
     .getByRole("option", { name: /weekly-report/ })
     .waitFor({ state: "attached", timeout: 5000 });

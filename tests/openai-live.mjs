@@ -54,19 +54,21 @@ async function send(page, text) {
 try {
   app = await launch();
   const p = await app.firstWindow();
-  await p.getByRole("button", { name: "连接模型服务" }).click();
+  await p.getByRole("button", { name: "连接模型" }).click();
   await p.locator("select").selectOption(model);
   await p.getByText(/发送至 api\.openai\.com/).waitFor();
   step = "test and save";
   await p.getByLabel("API Key").fill(key);
   await p.getByText("测试并保存").click();
   await p
-    .locator('header button:has-text("已验证"), [role=alert]:not(:empty)')
+    .locator('button.model[title*="已验证"], [role=alert]:not(:empty)')
     .first()
     .waitFor({ timeout: 50000 });
   const alert = await p.getByRole("alert").allTextContents();
   if (alert.length) console.log("UI", alert);
-  await p.getByText("已验证 · 已保存").waitFor({ timeout: 3000 });
+  await p
+    .locator('button.model[title*="已验证 · 已保存"]')
+    .waitFor({ timeout: 3000 });
   assert(!readFileSync(join(dir, "connection.bin")).includes(key));
   console.log("saved", model);
   step = "first task";
@@ -94,7 +96,7 @@ try {
   step = "restart";
   app = await launch();
   const desktop = await app.firstWindow();
-  await desktop.getByText("已验证 · 已保存").waitFor();
+  await desktop.locator('button.model[title*="已验证 · 已保存"]').waitFor();
   assert((await state(desktop)).connection.model === model);
   step = "menu";
   const ticket = await app.evaluate(

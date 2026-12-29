@@ -53,14 +53,16 @@ test("desktop and browser share one Pi run", async () => {
     });
     await expect(desktop.locator("textarea")).toHaveValue(/会议.txt/);
     await desktop.locator("textarea").fill("整理会议");
-    await desktop.getByRole("button", { name: "先连接模型" }).click();
+    await desktop.getByRole("button", { name: "连接模型" }).click();
     const key = desktop.getByLabel("API Key");
     await key.fill("invalid-token");
     await desktop.getByText("测试并保存").click();
     await expect(desktop.getByRole("alert")).toContainText("鉴权");
     await key.fill("controlled-only");
     await desktop.getByText("测试并保存").click();
-    await expect(desktop.getByText("已验证 · 仅本次")).toBeVisible();
+    await expect(
+      desktop.locator('button.model[title*="已验证 · 仅本次"]'),
+    ).toBeVisible();
     await expect(desktop.locator("textarea")).toHaveValue("整理会议");
     await desktop.getByRole("button", { name: "发送" }).click();
     await expect(desktop.getByText("纪要已生成")).toBeVisible();
@@ -81,7 +83,7 @@ test("desktop and browser share one Pi run", async () => {
     const web = await browser.newPage();
     await web.goto(ticket);
     await web.getByRole("button", { name: "整理会议" }).click();
-    await expect(web.locator("footer").getByText(cwd)).toBeVisible();
+    await expect(web.locator("button.workspace")).toHaveAttribute("title", cwd);
     await web.reload();
     await expect(web.getByText("纪要已生成")).toHaveCount(1);
     expect(web.url()).not.toContain("#");
@@ -259,10 +261,11 @@ test("both entrances use desktop picker without creating a default folder", asyn
         project.split("/").at(-1)!,
       );
       await page.locator("textarea").fill("虚构草稿");
-      await page.getByRole("button", { name: "先连接模型" }).click();
+      await page.getByRole("button", { name: "连接模型" }).click();
       await page.getByRole("button", { name: "返回", exact: true }).click();
       await expect(page.locator("textarea")).toHaveValue("虚构草稿");
-      await page.getByText("直接开始").click();
+      await page.locator("button.workspace").click();
+      await page.getByRole("button", { name: /独立工作区/ }).click();
       await expect(page.locator("textarea")).toHaveValue("");
     }
     expect(
@@ -284,7 +287,7 @@ test("busy project draft survives while another window awaits review", async () 
     const desktop = await app.firstWindow();
     await app.evaluate((_, p) => (global.pick = p), project);
     await desktop.locator("aside").getByText("打开项目").click();
-    await desktop.getByText("连接模型服务").click();
+    await desktop.getByText("连接模型").click();
     await desktop.getByLabel("API Key").fill("controlled-only");
     await desktop.getByText("测试并保存").click();
     await desktop.locator("textarea").fill("整理会议");
@@ -324,10 +327,12 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const desktop = await app.firstWindow();
-    await desktop.getByText("连接模型服务").click();
+    await desktop.getByText("连接模型").click();
     await desktop.getByLabel("API Key").fill("controlled-only");
     await desktop.getByText("测试并保存").click();
-    await expect(desktop.getByText("已验证 · 仅本次")).toBeVisible();
+    await expect(
+      desktop.locator('button.model[title*="已验证 · 仅本次"]'),
+    ).toBeVisible();
     await app.evaluate(({ Menu }) =>
       Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
     );
@@ -427,7 +432,7 @@ test("quit can return or stop pending work without deleting files", async () => 
   });
   try {
     const page = await app.firstWindow();
-    await page.getByText("连接模型服务").click();
+    await page.getByText("连接模型").click();
     await page.getByLabel("API Key").fill("controlled-only");
     await page.getByText("测试并保存").click();
     await page.locator("textarea").fill("虚构纪要");
@@ -464,7 +469,7 @@ test("selected and pasted screenshots stay local for a text model", async () => 
   });
   try {
     const page = await app.firstWindow();
-    await page.getByText("连接模型服务").click();
+    await page.getByText("连接模型").click();
     await page.locator("select").selectOption("deepseek-v4-pro");
     await page.getByLabel("API Key").fill("controlled-only");
     await page.getByText("测试并保存").click();
@@ -537,10 +542,114 @@ test("switching connections preserves drafts and history, including after remova
     await expect(page.getByText(/发送会将历史/)).toBeVisible();
     await expect(draft).toHaveValue("保留的要求");
     await page.getByText("新建空白会话").click();
-    await expect(page.getByText("今天想完成什么？")).toBeVisible();
+    await expect(page.locator(".intro h2")).toBeVisible();
     await expect(draft).toHaveValue("");
     await expect(page.locator("nav button")).toHaveCount(1);
   } finally {
+    await app.close();
+  }
+});
+test("new session selectors and responsive layout in both themes", async ({}, testInfo) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-layout-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const desk = await app.firstWindow();
+    await expect(desk.locator(".intro")).toBeVisible();
+    await expect(desk.getByRole("button", { name: "连接模型" })).toHaveCount(1);
+    await expect(desk.getByRole("button", { name: "发送" })).toBeDisabled();
+    await desk.screenshot({ path: testInfo.outputPath("first.png") });
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
+    );
+    await expect
+      .poll(() => app.evaluate(() => global.browserTicket))
+      .toBeTruthy();
+    const web = await browser.newPage();
+    const name = "虚构云桥综合办公自动化项目".repeat(5);
+    const long = "云桥演练模型".repeat(10);
+    await web.route("**/api/state*", async (route) => {
+      const response = await route.fetch(),
+        s = await response.json();
+      const first = {
+        id: "demo1",
+        api: "openai-responses",
+        provider: long,
+        model: "model-" + "x".repeat(120),
+        host: "demo.invalid",
+      };
+      s.connection = {
+        ...first,
+        configured: true,
+        persistent: true,
+        choices: [first, { ...first, id: "demo2", provider: "短模型" }],
+      };
+      s.projects = [{ id: "sample", cwd: "/fiction/" + name }];
+      await route.fulfill({ response, json: s });
+    });
+    await web.goto(await app.evaluate(() => global.browserTicket));
+    const workspace = web.locator("button.workspace"),
+      model = web.locator("button.model");
+    await workspace.click();
+    await web
+      .locator(".choices:popover-open button")
+      .filter({ hasText: name })
+      .click();
+    await expect(web.locator(".projectName")).toHaveText(name);
+    await web.locator("textarea").fill("虚构演练");
+    await expect(web.locator(".destination")).toContainText("demo.invalid");
+    await web.locator("textarea").clear();
+    for (const theme of ["dark", "light"]) {
+      await web.setViewportSize({ width: 1120, height: 780 });
+      if ((await web.locator("html").getAttribute("data-theme")) !== theme)
+        await web.getByText(/色主题/).click();
+      await expect(web.locator("html")).toHaveAttribute("data-theme", theme);
+      for (const [width, height] of [
+        [1512, 900],
+        [1120, 780],
+        [720, 550],
+        [390, 640],
+        [320, 480],
+      ]) {
+        await web.setViewportSize({ width, height });
+        await expect(web.locator("main")).toHaveClass(
+          width <= 680 ? "collapsed" : "",
+        );
+        await expect(web.locator(".skill")).toBeVisible();
+        const overflow = await web.evaluate(() =>
+          ["body", "footer", ".toolbar", ".home", ".workspaceBar"].filter(
+            (q) => {
+              const el = document.querySelector(q)!;
+              return el.scrollWidth > el.clientWidth + 1;
+            },
+          ),
+        );
+        expect(overflow).toEqual([]);
+        const send = await web
+          .getByRole("button", { name: "发送" })
+          .boundingBox();
+        expect(send!.x + send!.width).toBeLessThanOrEqual(width);
+        expect(send!.y + send!.height).toBeLessThan(height);
+        await web.screenshot({
+          path: testInfo.outputPath(theme + width + ".png"),
+        });
+        await model.click();
+        const menu = web.locator(".choices:popover-open");
+        await expect(menu).toBeVisible();
+        const bounds = await menu.boundingBox();
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        await web.keyboard.press("Escape");
+      }
+    }
+    await model.click();
+    await web.getByRole("button", { name: /短模型/ }).click();
+    await expect(model).toHaveText("短模型");
+    await expect(web.locator(".choices:popover-open")).toHaveCount(0);
+  } finally {
+    await browser.close();
     await app.close();
   }
 });

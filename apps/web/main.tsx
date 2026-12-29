@@ -1,4 +1,5 @@
 import { connect, request, subscribe } from "./client.js";
+import { basename, Workspace, ModelPicker } from "./Selectors.js";
 import { Icon } from "./Icon.js";
 import { Message } from "./Message.js";
 import { Settings } from "./Settings.js";
@@ -46,7 +47,7 @@ function newFolder() {
 function Desk() {
   const [preview, plan] = useState(newFolder);
   const { state, error, offline } = useDesk();
-  const [settings, show] = useState(false),
+  const [settings, show] = useState<boolean | "add">(false),
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
   const [project, choose] = useState<{ id: string; cwd: string }>();
@@ -55,7 +56,25 @@ function Desk() {
   const picker = useRef<HTMLInputElement>(null);
   const [filter, filterBy] = useState("");
   const options = useRef<HTMLDialogElement>(null);
-  const [collapsed, collapse] = useState(false);
+  const [collapsed, collapse] = useState(
+    () => matchMedia("(max-width: 680px)").matches,
+  );
+  useEffect(() => {
+    const narrow = matchMedia("(max-width: 680px)");
+    function resize() {
+      collapse(narrow.matches);
+    }
+    narrow.addEventListener("change", resize);
+    return () => narrow.removeEventListener("change", resize);
+  }, []);
+  function closeDrawer() {
+    if (matchMedia("(max-width: 680px)").matches) collapse(true);
+  }
+  function settingsPage(add = false) {
+    closeDrawer();
+    show(add ? "add" : true);
+  }
+
   const theme =
     state?.theme ??
     (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -99,23 +118,31 @@ function Desk() {
       (!v ? info.id : undefined),
     selected = info.choices.find((m) => m.id === chosen),
     c = { ...info, ...selected, configured: !!selected },
-    sameName =
-      selected &&
-      info.choices.some(
-        (other) =>
-          other.id !== selected.id &&
-          other.provider === selected.provider &&
-          other.model === selected.model &&
-          other.host === selected.host,
-      ),
     switching = v && v.connectionId !== selected?.id && !!selected,
     p = v?.pending;
   function home(folder?: { id: string; cwd: string }) {
+    closeDrawer();
     choose(folder);
     show(false);
     select("");
   }
   const folder = project ?? prepared;
+  const cwd =
+    v?.cwd ??
+    folder?.cwd ??
+    state.parent + (state.parent.includes("\\") ? "\\" : "/") + preview;
+  const independent = v
+    ? !state.projects.some((f) => f.cwd === cwd) &&
+      /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd))
+    : !project;
+  const firstUse = !state.history.some((h) => h.cwd === cwd);
+  const newTarget =
+    selected &&
+    !state.history.some((h) => h.cwd === cwd && h.connectionId === selected.id);
+  const composing = !!draft.trim() || !!picture;
+  const showTrust = !v && firstUse && (!!project || composing || !!prepared);
+  const showDestination = selected && (switching || (newTarget && composing));
+
   async function add(file: File) {
     wait(true);
     try {
@@ -236,6 +263,13 @@ function Desk() {
   }
   return (
     <main className={collapsed ? "collapsed" : ""}>
+      {!collapsed && (
+        <button
+          className="shade"
+          aria-label="关闭导航"
+          onClick={() => collapse(true)}
+        />
+      )}
       <aside>
         <h1>
           Luban{" "}
@@ -291,6 +325,7 @@ function Desk() {
                 className={v?.id === h.id ? "active" : ""}
                 onClick={() => {
                   show(false);
+                  closeDrawer();
                   select(h.id);
                 }}
               >
@@ -306,7 +341,7 @@ function Desk() {
         >
           {theme === "light" ? "☾　深色主题" : "☼　浅色主题"}
         </button>
-        <button onClick={() => show(true)}>
+        <button onClick={() => settingsPage()}>
           <Icon name="settings" /> 设置
         </button>
       </aside>
@@ -317,8 +352,8 @@ function Desk() {
               <Icon name="menu" />
             </button>
           )}
-          <span>{v?.title || "新建会话"}</span>
-          {v && (
+          {settings ? <span>设置</span> : v && <span>{v.title}</span>}
+          {v && !settings && (
             <>
               <button
                 aria-label="会话选项"
@@ -362,13 +397,6 @@ function Desk() {
               </dialog>
             </>
           )}
-          <button onClick={() => show(true)}>
-            {c.configured
-              ? c.persistent
-                ? "已验证 · 已保存"
-                : "已验证 · 仅本次"
-              : "连接模型"}
-          </button>
         </header>
         {offline && (
           <strong>
@@ -402,7 +430,7 @@ function Desk() {
               >
                 更改
               </button>
-              <p>仅影响之后直接开始的新会话。</p>
+              <p>仅影响之后创建的独立工作区。</p>
               <details>
                 <summary>命令行入口</summary>
                 <p>
@@ -423,6 +451,7 @@ function Desk() {
               ))}
             </div>
             <Settings
+              add={settings === "add"}
               info={info}
               running={!!v?.running}
               select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
@@ -444,40 +473,20 @@ function Desk() {
             >
               {!v ? (
                 <div className="intro">
-                  <h2>今天想完成什么？</h2>
-                  <p>
-                    {project
-                      ? "项目内的会话共享实际文件，分别保存对话。"
-                      : "首次添加材料或发送时创建独立文件夹。"}
-                  </p>
-                  <p>
-                    Luban
-                    会直接修改工作目录中的文件，以你的系统账号执行命令。脚本可能访问其他文件或网络，请只处理可信项目。
-                  </p>
-                  {!c.configured && (
-                    <button className="primary" onClick={() => show(true)}>
-                      连接模型服务
-                    </button>
-                  )}
-                  <div>
-                    <button
-                      className={!project ? "active" : ""}
-                      onClick={() => home()}
-                    >
-                      直接开始
-                    </button>
-                    {project && (
-                      <button className="active">
-                        ✓ {project.cwd.split(/[\\/]/).at(-1)}
-                      </button>
+                  <Icon name="mark" />
+                  <h2>
+                    {!independent ? (
+                      <>
+                        <span>想在「</span>
+                        <span className="projectName" title={cwd}>
+                          {basename(cwd)}
+                        </span>
+                        <span>」中完成什么？</span>
+                      </>
+                    ) : (
+                      "今天想完成什么？"
                     )}
-                    <button
-                      disabled={busy}
-                      onClick={() => act("folder", { action: "project" })}
-                    >
-                      打开项目
-                    </button>
-                  </div>
+                  </h2>
                 </div>
               ) : (
                 v.messages.map((m, i) => (
@@ -537,11 +546,6 @@ function Desk() {
                 </div>
               )}
               {v && (
-                <button disabled={v.unavailable} onClick={() => act("open")}>
-                  打开工作目录
-                </button>
-              )}
-              {v && (
                 <span className="usage">
                   上下文 {v.usage?.context ?? "未知"}
                   {v.usage?.window ? " / " + v.usage.window : ""} · 累计{" "}
@@ -598,6 +602,32 @@ function Desk() {
               {selected?.tools === false && (
                 <p>仅文本回答，不能执行工具或写入文件。可切换模型。</p>
               )}
+              {showTrust && (
+                <p>
+                  请只处理可信项目。Luban
+                  可修改文件，以你的账号执行命令，脚本可能访问其他文件或网络。
+                </p>
+              )}
+              {showDestination && (
+                <p className="destination">
+                  将发送至 {selected.provider} · {selected.model} ·{" "}
+                  {selected.host}
+                  。输入、相关对话、图片、文件内容、技能指令和命令输出可能发送至此服务，请遵守团队规定。
+                </p>
+              )}
+              <Workspace
+                cwd={cwd}
+                independent={independent}
+                bound={!!v}
+                unavailable={v?.unavailable}
+                projects={state.projects}
+                home={home}
+                open={() =>
+                  v ? act("open") : act("folder", { action: "project" })
+                }
+                settings={() => settingsPage()}
+                busy={busy}
+              />
               <div className="composer">
                 {picture && (
                   <div>
@@ -627,11 +657,11 @@ function Desk() {
                     }
                   }}
                   disabled={busy}
-                  placeholder="输入要求或粘贴笔记…"
+                  placeholder="输入要求或粘贴材料…"
                   value={draft}
                   onChange={(e) => type(e.target.value)}
                 />
-                <div>
+                <div className="toolbar">
                   <input
                     hidden
                     ref={picker}
@@ -681,25 +711,16 @@ function Desk() {
                       ))}
                     </select>
                   )}
-                  <span className="path">
-                    {v?.cwd ??
-                      folder?.cwd ??
-                      state.parent +
-                        (state.parent.includes("\\") ? "\\" : "/") +
-                        preview +
-                        " · 待创建"}
-                  </span>
-                  <button onClick={() => show(true)}>
-                    {!selected && (v || chosen)
-                      ? "重选连接"
-                      : c.provider +
-                        " · " +
-                        c.model +
-                        " · " +
-                        c.host +
-                        (sameName ? " · " + selected.id?.slice(0, 8) : "")}{" "}
-                    ⌄
-                  </button>
+                  <ModelPicker
+                    info={info}
+                    selected={selected}
+                    reselect={!!(v || chosen)}
+                    busy={busy || !!v?.running}
+                    select={(id) =>
+                      target((old) => ({ ...old, [draftKey]: id }))
+                    }
+                    settings={settingsPage}
+                  />
                   {v?.running &&
                     !v.compacting &&
                     !p &&
@@ -737,38 +758,34 @@ function Desk() {
                   ) : (
                     <button
                       className="primary"
-                      aria-label={c.configured ? "发送" : "先连接模型"}
+                      aria-label="发送"
                       disabled={
                         busy ||
                         offline ||
                         v?.unavailable ||
                         current !== (v?.id ?? "") ||
-                        (!!picture && selected?.vision === false) ||
+                        !selected ||
+                        (!!picture && selected.vision === false) ||
                         !draft.trim()
                       }
                       onClick={() =>
-                        c.configured
-                          ? act("send", {
-                              text: draft,
-                              image: picture,
-                              model: c.model,
-                              connectionId: c.id,
-                              previous: v?.connectionId,
-                              project: v ? undefined : folder?.id,
-                              parent: state.parent,
-                              preview,
-                            })
-                          : show(true)
+                        act("send", {
+                          text: draft,
+                          image: picture,
+                          model: c.model,
+                          connectionId: c.id,
+                          previous: v?.connectionId,
+                          project: v ? undefined : folder?.id,
+                          parent: state.parent,
+                          preview,
+                        })
                       }
                     >
-                      {c.configured ? <Icon name="up" /> : "先连接模型"}
+                      <Icon name="up" />
                     </button>
                   )}
                 </div>
               </div>
-              <p>
-                输入、相关对话、所选图片、文件内容、技能指令和命令输出可能发送到此服务，请遵守团队规定。
-              </p>
             </footer>
           </>
         )}

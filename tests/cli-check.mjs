@@ -58,7 +58,7 @@ try {
     args: ["--user-data-dir=" + data],
   });
   const page = await app.firstWindow();
-  await page.getByText("连接模型服务").click();
+  await page.getByText("连接模型").click();
   await page.getByText("自定义 API").click();
   await page.getByLabel("显示名").fill("虚构");
   await page
@@ -67,7 +67,9 @@ try {
   await page.getByLabel("模型 ID").fill("demo");
   await page.getByLabel("API Key").fill("fake-secret");
   await page.getByText("测试并保存").click();
-  await page.getByText("已验证 · 已保存").waitFor({ timeout: 10000 });
+  await page
+    .locator('button.model[title*="已验证 · 已保存"]')
+    .waitFor({ timeout: 10000 });
   assert(existsSync(file));
   const original = instance().pid;
   await app.close();

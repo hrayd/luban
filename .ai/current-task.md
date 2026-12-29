@@ -2,7 +2,7 @@
 
 **当前进度**　25/34 通过。P0 3/3，P1 8/10，P1.9、P1.10 待验，P2 6/6，P3 8/8。P3.8 已通过。
 
-**下次从这里开始**　P3 已完成。后续获授权从 P4.1 开始；P1.9、P1.10 等外部条件齐备后补验。
+**下次从这里开始**　首页调整已打包并打开，等待用户体验反馈。后续获授权从 P4.1 开始，P1.9、P1.10 等外部条件齐备后补验。
 
 **待验与阻塞**　缺双平台签名试装条件，M1 尚未通过。P3 为 macOS arm64 研发机及未签名调试包验收。Windows 命名管道、命令入口及干净账号待验。真实模型仅 OpenAI、虚构材料。Anthropic Messages 与 Gemini 已通过受控协议验证，真实端点待授权和凭据。
 
@@ -322,6 +322,18 @@ node tests/three-live.mjs，macOS 调试整包中图形配置真实 OpenAI 自�
 **2026-12-29 · P3.8-03 · 已通过**
 
 macOS arm64 调试整包，app.asar SHA-256 1cbeb97abf693e86ab14aa0fe3f3d593ab89c7af37ef0d3c67374729442bde3f。pnpm typecheck、pnpm test 22/22、CSC_IDENTITY_AUTO_DISCOVERY=false pnpm pack:local、LUBAN_EXE="$PWD/release/mac-arm64/Luban.app/Contents/MacOS/Luban" pnpm e2e 10/10。沿用双主题样式，回归工作台原入口。node tests/cli-check.mjs 通过。node tests/three-live.mjs 再次使用独立虚构 Git 项目，真实 gpt-6-luna 的工具序列及 1 → 0 和保留改动与首验一致。node tests/openai-live.mjs 真实内置模型桌面生成纪要，重启后 Chrome 接续编辑通过。另用 Link.test 向官方 OpenAI Chat Completions 发简短文本，通过。M3 在本机通过。跨平台签名安装、Windows CLI 和其他服务真实连接继续待验。
+
+**P3 后体验调整 · 首页-01 · 进行中**
+
+用户确认简化新会话，沿用双主题。收起重复入口，分层展示工作区与输入工具，安全提示按场景展示。仅调整共享页面与验收，不改目录绑定、凭据、Pi 或阶段计数。
+
+**P3 后体验调整 · 首页-02 · 进行中**
+
+共享首页已改为图标、引导语和底部两层输入区，模型快捷切换与工作区菜单可用。原开发壳回归 8/8，另两项留待整包。新增 Electron 与 Chrome 测试，在浅深两主题下覆盖 1512×900、1120×780、720×550、390×640、320×480，检查虚构超长名称、菜单边界和发送按钮。走查后将首次提示移至工作区栏上方，保持输入框底边稳定。
+
+**P3 后体验调整 · 首页-03 · 已通过**
+
+pnpm typecheck、pnpm test 22/22、CSC_IDENTITY_AUTO_DISCOVERY=false pnpm pack:local --config.directories.output=release/home-preview、指定该整包 LUBAN_EXE 的 pnpm e2e 11/11。受控回归覆盖新旧会话、切换模型、工作区选择、草稿与双主题布局，未调用真实服务。旧版空闲且当前输入为空，正常退出后将复验包放回 release/mac-arm64/Luban.app，app.asar SHA-256 8945c7b263e0146199717331971cce456008cfd129f163c79e1c332ba1f2e3e4。重新打开确认首页只有一个模型入口，发送箭头禁用，工作区可选，输入框获得焦点。macOS arm64 未签名调试版，用户体验反馈待收集。
 
 <a id="matrix"></a>
 ## 双平台候选验收

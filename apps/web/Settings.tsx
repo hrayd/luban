@@ -12,11 +12,13 @@ const protocols = [
   ],
 ];
 export function Settings({
+  add = false,
   info,
   close,
   select,
   running,
 }: {
+  add?: boolean;
   info: Connection;
   close: () => void;
   select: (id: string) => void;
@@ -81,52 +83,54 @@ export function Settings({
       }}
     >
       <h2>设置模型</h2>
-      {info.choices.map((c) => (
-        <div className="linkRow" key={c.id}>
-          <b>
-            {c.provider} · {c.model} · {c.host}
-          </b>
-          <p>
-            文本已验证 · {c.id === info.id ? "默认" : "已配置"} ·{" "}
-            {c.id?.slice(0, 8)} · 工具
-            {c.tools === false ? "不支持" : c.tools ? "支持" : "待验证"} · 图片
-            {c.vision === false ? "不支持" : c.vision ? "支持" : "待验证"}
-          </p>
-          <button
-            type="button"
-            disabled={busy || running}
-            onClick={() => {
-              select(c.id!);
-              close();
-            }}
-          >
-            本次使用
-          </button>
-          {c.id !== info.id && (
+      {!add &&
+        info.choices.map((c) => (
+          <div className="linkRow" key={c.id}>
+            <b>
+              {c.provider} · {c.model} · {c.host}
+            </b>
+            <p>
+              文本已验证 · {c.id === info.id ? "默认" : "已配置"} ·{" "}
+              {c.id?.slice(0, 8)} · 工具
+              {c.tools === false ? "不支持" : c.tools ? "支持" : "待验证"} ·
+              图片
+              {c.vision === false ? "不支持" : c.vision ? "支持" : "待验证"}
+            </p>
+            <button
+              type="button"
+              disabled={busy || running}
+              onClick={() => {
+                select(c.id!);
+                close();
+              }}
+            >
+              本次使用
+            </button>
+            {c.id !== info.id && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => save({ action: "default", id: c.id })}
+              >
+                设为默认
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
-              onClick={() => save({ action: "default", id: c.id })}
-            >
-              设为默认
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              if (
-                confirm(
-                  "清除此凭据并停止使用它的所有活动任务？历史和文件将保留。",
+              onClick={() => {
+                if (
+                  confirm(
+                    "清除此凭据并停止使用它的所有活动任务？历史和文件将保留。",
+                  )
                 )
-              )
-                void save({ action: "remove", id: c.id });
-            }}
-          >
-            清除连接
-          </button>
-        </div>
-      ))}
+                  void save({ action: "remove", id: c.id });
+              }}
+            >
+              清除连接
+            </button>
+          </div>
+        ))}
       <h3>添加服务商</h3>
       <fieldset disabled={busy}>
         <button
