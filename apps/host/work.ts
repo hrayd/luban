@@ -21,7 +21,7 @@ import {
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { model } from "./connection.js";
+import { model as defaultModel, type Builtin } from "./connection.js";
 import type { Entry, Line, View } from "../../packages/protocol/index.js";
 
 function resources(): ResourceLoader {
@@ -41,7 +41,7 @@ function resources(): ResourceLoader {
     reload: async () => {},
   };
 }
-type RecordInfo = Entry & { identity: string; file: string };
+type RecordInfo = Entry & { modelId?: string; identity: string; file: string };
 function identity(cwd: string) {
   const s = statSync(cwd, { bigint: true });
   if (!s.isDirectory() || realpathSync(cwd) !== cwd) throw Error("目录不可用");
@@ -138,13 +138,15 @@ export class Work {
       error: this.errors.get(id),
     };
   }
-  start(text: string, key: string, id?: string) {
+  start(text: string, key: string, id?: string, model: Builtin = defaultModel) {
     if (!text.trim() || !key || (id && this.active.has(id)))
       throw Error("无法开始");
     const dir = join(this.data, "sessions");
     let item: RecordInfo, manager: SessionManager;
     if (id) {
       item = this.lookup(id);
+      if ((item.modelId ?? defaultModel.id) !== model.id)
+        throw Error("请恢复此会话的模型连接");
       verify(item);
       if (!existsSync(item.file)) throw Error("未保存历史");
       manager = SessionManager.open(item.file, dir);
@@ -162,6 +164,7 @@ export class Work {
       const cwd = realpathSync(sub);
       manager = SessionManager.create(cwd, dir);
       item = {
+        modelId: model.id,
         id: manager.getSessionId(),
         cwd,
         identity: identity(cwd),
@@ -183,7 +186,7 @@ export class Work {
     };
     this.errors.delete(item.id);
     this.active.set(item.id, run);
-    run.done = this.execute(item, manager, run, text, key);
+    run.done = this.execute(item, manager, run, text, key, model);
     this.notify();
     return item.id;
   }
@@ -193,6 +196,7 @@ export class Work {
     run: Run,
     text: string,
     key: string,
+    model: Builtin,
   ) {
     let runtime: ModelRuntime | undefined;
     try {

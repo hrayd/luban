@@ -30,14 +30,36 @@ test("protected restart, errors and session only", async () => {
     expect(await link.test(key)).toBe("");
     expect(readFileSync(file).includes(key)).toBe(false);
     expect(JSON.stringify(link.status())).not.toContain(key);
-    expect(vault(file, protection).read()).toBe(key);
+    expect(
+      new Link(vault(file, protection).read(), async () => false).credential(),
+    ).toBe(key);
     protection.isEncryptionAvailable = () => false;
     expect(await link.test(key)).toBe("");
     expect(link.status().persistent).toBe(false);
     expect(storage.read()).toBe("");
     protection.isEncryptionAvailable = () => true;
-    expect(storage.read()).toBe(key);
+    expect(new Link(storage.read(), async () => false).credential()).toBe(key);
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("OpenAI credential is bound to the catalog target and never returned in status", async () => {
+  const saved = {
+    model: "gpt-6-luna",
+    provider: "openai",
+    baseUrl: "https://api.openai.com/v1",
+    key: "fictional-token",
+  };
+  const restore = (fields = {}) =>
+    new Link(JSON.stringify({ ...saved, ...fields }), async () => false);
+  expect(restore().status()).toMatchObject({
+    model: saved.model,
+    provider: "OpenAI",
+    configured: true,
+  });
+  expect(JSON.stringify(restore().status())).not.toContain(saved.key);
+  expect(restore({ baseUrl: "https://example.invalid" }).credential()).toBe("");
+  expect(restore({ provider: "deepseek" }).credential()).toBe("");
+  expect(await restore().test("dummy", "unknown")).toBe("模型不可用");
 });

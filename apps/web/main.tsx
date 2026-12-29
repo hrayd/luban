@@ -131,7 +131,7 @@ function Desk() {
                   </p>
                   {!c.configured && (
                     <button className="primary" onClick={() => show(true)}>
-                      连接 DeepSeek
+                      连接模型服务
                     </button>
                   )}
                 </div>
@@ -180,7 +180,7 @@ function Desk() {
                   onChange={(e) => type(e.target.value)}
                 />
                 <div>
-                  DeepSeek · {c.model} · {c.host}
+                  {c.provider} · {c.model} · {c.host}
                   {v?.running ? (
                     <button disabled={busy} onClick={() => act("stop")}>
                       停止
@@ -192,7 +192,9 @@ function Desk() {
                         busy || offline || current !== draftKey || !draft.trim()
                       }
                       onClick={() =>
-                        c.configured ? act("send", { text: draft }) : show(true)
+                        c.configured
+                          ? act("send", { text: draft, model: c.model })
+                          : show(true)
                       }
                     >
                       {c.configured ? "发送" : "先连接模型"}

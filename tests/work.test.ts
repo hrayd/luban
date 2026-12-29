@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { getModel } from "@earendil-works/pi-ai/compat";
 import { Work } from "../apps/host/work.js";
 afterEach(() => vi.unstubAllGlobals());
 import { answer } from "./fixtures/response.mjs";
@@ -42,6 +43,10 @@ test("Pi writes, streams, restores and stops", async () => {
   writeFileSync(join(view.cwd, "AGENTS.md"), "foreign-marker");
   const restored = new Work(data, parent, () => {});
   expect(restored.view(id).messages.at(-1)?.text).toBe("已完成");
+  expect(() =>
+    restored.start("继续", "fake-key", id, getModel("openai", "gpt-6-luna")!),
+  ).toThrow("请恢复此会话的模型连接");
+  expect(fetcher).toHaveBeenCalledTimes(2);
   fetcher.mockResolvedValueOnce(answer("继续完成"));
   restored.start("继续", "fake-key", id);
   await vi.waitFor(() => expect(restored.view(id).running).toBe(false));

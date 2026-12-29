@@ -55,7 +55,7 @@ function show(url: string) {
 async function boot() {
   const { vault } = await import("./vault.js");
   const storage = vault(
-    path.join(app.getPath("userData"), "deepseek.bin"),
+    path.join(app.getPath("userData"), "connection.bin"),
     safeStorage,
   );
   ready = false;
@@ -91,7 +91,16 @@ async function boot() {
     type: "init",
     data: app.getPath("userData"),
     parent: path.join(app.getPath("documents"), "Luban 工作区"),
-    key: storage.read(),
+    key:
+      storage.read() ||
+      vault(
+        path.join(app.getPath("userData"), "deepseek.bin"),
+        safeStorage,
+      ).read(),
+    proxy: {
+      HTTPS_PROXY: process.env.HTTPS_PROXY || process.env.https_proxy,
+      NO_PROXY: process.env.NO_PROXY || process.env.no_proxy,
+    },
   });
   const timer = setTimeout(() => proc.kill(), 30000);
   proc.on("message", (m) => {

@@ -1,26 +1,52 @@
 import { completeSimple, getModel } from "@earendil-works/pi-ai/compat";
 import type { Connection } from "../../packages/protocol/index.js";
 export const model = getModel("deepseek", "deepseek-flash")!;
+const choices = [model, getModel("openai", "gpt-6-luna")!];
+export type Builtin = (typeof choices)[number];
+function describe(m: (typeof choices)[number]) {
+  return {
+    provider: m.provider === "openai" ? "OpenAI" : "DeepSeek",
+    model: m.id,
+    host: new URL(m.baseUrl).host,
+  };
+}
 export class Link {
+  private selected: (typeof choices)[number] = model;
+  current() {
+    return this.selected;
+  }
   private persistent: boolean;
   constructor(
     private key: string,
     private save: (key: string) => Promise<boolean>,
   ) {
-    this.persistent = !!key;
+    if (key.startsWith("{")) {
+      const saved = JSON.parse(key);
+      const found = choices.find(
+        (m) =>
+          m.id === saved.model &&
+          m.baseUrl === saved.baseUrl &&
+          m.provider === saved.provider,
+      );
+      this.key = found ? saved.key : "";
+      if (found) this.selected = found;
+    }
+    this.persistent = !!this.key;
   }
   status(): Connection {
     return {
       configured: !!this.key,
       persistent: this.persistent,
-      host: new URL(model.baseUrl).host,
-      model: model.id,
+      ...describe(this.selected),
+      choices: choices.map(describe),
     };
   }
   credential() {
     return this.key;
   }
-  async test(key: string) {
+  async test(key: string, id: string = this.selected.id) {
+    const model = choices.find((m) => m.id === id);
+    if (!model) return "模型不可用";
     if (typeof key !== "string" || !key.trim() || key.length > 4096)
       return "请输入 API Key";
     key = key.trim();
@@ -49,10 +75,18 @@ export class Link {
       return "连接失败，请检查网络";
     }
     try {
-      this.persistent = await this.save(key);
+      this.persistent = await this.save(
+        JSON.stringify({
+          provider: model.provider,
+          model: model.id,
+          baseUrl: model.baseUrl,
+          key,
+        }),
+      );
     } catch {
       return "无法保存，请检查系统凭据保护和目录权限";
     }
+    this.selected = model;
     this.key = key;
     return "";
   }

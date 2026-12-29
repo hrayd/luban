@@ -1,3 +1,4 @@
+import { setGlobalProxyFromEnv } from "node:http";
 import path from "node:path";
 import { listen } from "./server.js";
 import { Link } from "./connection.js";
@@ -6,6 +7,7 @@ let service: Awaited<ReturnType<typeof listen>>;
 let saved: (result: { persistent: boolean; error?: boolean }) => void;
 port.on("message", async ({ data }) => {
   if (data.type === "init") {
+    if (data.proxy?.HTTPS_PROXY) setGlobalProxyFromEnv(data.proxy);
     const link = new Link(
       data.key,
       (key) =>

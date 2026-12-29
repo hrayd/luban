@@ -12,9 +12,10 @@ export type View = Entry & {
   pending?: Pending;
   error?: string;
 };
-export type Connection = {
-  model: string;
-  host: string;
+export type Preset = { provider: string; model: string; host: string };
+export type Connection = Preset & {
+  choices: Preset[];
+
   configured: boolean;
   persistent: boolean;
 };

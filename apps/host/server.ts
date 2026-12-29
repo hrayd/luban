@@ -61,19 +61,22 @@ export async function listen(
     return { token };
   });
   let testing = false;
-  api.post<{ Body: { key: string } }>("/api/model", async (req, res) => {
-    if (!link || testing)
-      return res.code(409).send({ message: "请等待当前测试结束" });
-    testing = true;
-    try {
-      const error = await link.test(req.body?.key);
-      if (error) return res.code(400).send({ message: error });
-      notify();
-      return link.status();
-    } finally {
-      testing = false;
-    }
-  });
+  api.post<{ Body: { key: string; model: string } }>(
+    "/api/model",
+    async (req, res) => {
+      if (!link || testing)
+        return res.code(409).send({ message: "请等待当前测试结束" });
+      testing = true;
+      try {
+        const error = await link.test(req.body?.key, req.body?.model);
+        if (error) return res.code(400).send({ message: error });
+        notify();
+        return link.status();
+      } finally {
+        testing = false;
+      }
+    },
+  );
   const work = options && new Work(options.data, options.parent, notify);
   api.setErrorHandler((_, __, res) =>
     res
@@ -89,11 +92,23 @@ export async function listen(
       view: query.id ? work?.view(query.id) : undefined,
     }),
   );
-  api.post<{ Body: { id?: string; text: string } }>(
+  api.post<{ Body: { id?: string; text: string; model: string } }>(
     "/api/send",
-    async ({ body }) => {
+    async ({ body }, res) => {
       if (!link || !work || typeof body.text !== "string") throw Error();
-      return { id: work.start(body.text, link.credential(), body.id) };
+      if (body.model !== link.current().id)
+        return res.code(409).send({ message: "模型已变化，请先核对发送目标" });
+      if (
+        body.id &&
+        (work.history().find((h) => h.id === body.id)?.modelId ??
+          "deepseek-flash") !== body.model
+      )
+        return res
+          .code(409)
+          .send({ message: "请先恢复原会话的模型连接，或直接开始新会话。" });
+      return {
+        id: work.start(body.text, link.credential(), body.id, link.current()),
+      };
     },
   );
   api.post<{ Body: { id: string } }>("/api/stop", async ({ body }) => {
