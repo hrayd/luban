@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Review, tools, target } from "./tools.js";
 import {
   contains,
@@ -47,6 +48,7 @@ function resources(): ResourceLoader {
   };
 }
 type RecordInfo = Entry & {
+  empty?: boolean;
   original?: string;
   modelId?: string;
   identity: string;
@@ -109,6 +111,7 @@ function project(messages: AgentSession["messages"], cwd: string): Line[] {
   return lines;
 }
 type Run = {
+  token: string;
   activity?: string;
   review: Review;
   session?: AgentSession;
@@ -127,6 +130,9 @@ export class Work {
   warning = "";
   private entries: RecordInfo[];
   private active = new Map<string, Run>();
+  get running() {
+    return this.active.size > 0;
+  }
   private errors = new Map<string, string>();
   constructor(
     private data: string,
@@ -239,6 +245,7 @@ export class Work {
   }
   importText(body: {
     id?: string;
+    preview?: string;
     project?: string;
     parent?: string;
     name: string;
@@ -257,7 +264,9 @@ export class Work {
       throw new Notice(
         "请使用 UTF-8 文本、Markdown、CSV 或源码。其他格式请粘贴文字。",
       );
-    const cwd = id ? this.directory(id) : this.folders.resolve(project, parent);
+    const cwd = id
+      ? this.directory(id)
+      : this.folders.resolve(project, parent, body.preview);
     this.available(cwd);
     const ext = extname(name);
     for (let n = 0; n < 1000; n++) {
@@ -306,7 +315,9 @@ export class Work {
         }
       })(),
       messages,
-      activity: run?.activity,
+      runId: run?.token,
+      stopping: run?.stopped,
+      activity: run?.stopped ? "正在停止，已写文件保留…" : run?.activity,
       pending: run?.review.pending,
       running: !!run,
       error: this.errors.get(id),
@@ -319,6 +330,7 @@ export class Work {
     model: Builtin = defaultModel,
     projectId?: string,
     expected?: string,
+    preview?: string,
   ) {
     if (this.warning) throw new Notice(this.warning);
     if (!text.trim() || !key) throw Error("无法开始");
@@ -329,15 +341,19 @@ export class Work {
       if ((item.modelId ?? defaultModel.id) !== model.id)
         throw Error("请恢复此会话的模型连接");
       this.available(verify(item));
-      if (!existsSync(item.file)) throw Error("未保存历史");
-      manager = SessionManager.open(item.file, dir);
+      if (!existsSync(item.file)) {
+        if (!item.empty) throw new Notice("没有可接续的历史，请新建会话。");
+        manager = SessionManager.create(item.cwd, dir, { id });
+        item.file = manager.getSessionFile()!;
+        item.original = undefined;
+      } else manager = SessionManager.open(item.file, dir);
       if (
         manager.getCwd() !== (item.original ?? item.cwd) ||
         manager.getSessionId() !== id
       )
         throw Error("历史关联不匹配");
     } else {
-      const cwd = this.folders.resolve(projectId, expected);
+      const cwd = this.folders.resolve(projectId, expected, preview);
       this.available(cwd);
       manager = SessionManager.create(cwd, dir);
       item = {
@@ -350,6 +366,7 @@ export class Work {
         interrupted: false,
       };
     }
+    item.empty = false;
     const previous = item.interrupted;
     item.interrupted = true;
     try {
@@ -359,6 +376,7 @@ export class Work {
       throw e;
     }
     const run: Run = {
+      token: randomUUID(),
       review: new Review(this.notify, item.cwd, text),
       stopped: false,
       messages: [
@@ -402,7 +420,10 @@ export class Work {
         thinkingLevel: "off",
       });
       run.session = session;
+      let settled = false;
       session.subscribe((event) => {
+        if (event.type === "agent_settled") settled = true;
+        if (event.type === "agent_start") settled = false;
         if (
           event.type === "message_update" ||
           event.type === "message_end" ||
@@ -421,19 +442,35 @@ export class Work {
           this.notify();
         }
       });
-      if (!run.stopped) await session.prompt(text);
-      else return;
+      if (run.stopped) return;
+      await session.prompt(text);
+      await session.waitForIdle();
       const last = session.messages.at(-1);
       if (last?.role === "assistant" && last.stopReason === "error")
         this.errors.set(item.id, "模型调用失败，请检查连接或额度。");
-      item.interrupted = !existsSync(item.file);
+      item.interrupted =
+        !existsSync(item.file) ||
+        (!settled && !session.isIdle) ||
+        (!run.stopped && last?.role !== "assistant");
     } catch {
       this.errors.set(item.id, "任务未完成，请检查连接和工作目录。");
     } finally {
-      run.session?.dispose();
-      await runtime?.dispose();
+      run.review.close();
+      try {
+        run.session?.dispose();
+        await runtime?.dispose();
+      } catch {
+        this.errors.set(item.id, "资源释放异常，请检查残留进程。");
+      }
       this.active.delete(item.id);
-      if (run.stopped) this.errors.set(item.id, "已停止，请核对已写入的文件。");
+      if (run.stopped) {
+        item.interrupted = false;
+        this.errors.set(
+          item.id,
+          "已停止。已写文件保留，外部进程状态请手动核对。",
+        );
+        item.empty = !existsSync(item.file);
+      }
       try {
         this.save();
       } catch {
@@ -445,11 +482,13 @@ export class Work {
   decide(id: string, request: string, yes: boolean) {
     return this.active.get(id)?.review.decide(request, yes) ?? false;
   }
-  async stop(id: string) {
+  async stop(id: string, token?: string) {
     const run = this.active.get(id);
-    if (!run) return;
+    if (!run || (token !== undefined && run.token !== token)) return;
     run.stopped = true;
     run.review.close();
+    run.session?.clearQueue();
+    this.notify();
     await run.session?.abort();
     await run.done;
   }

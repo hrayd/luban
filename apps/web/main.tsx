@@ -1,4 +1,5 @@
 import { connect, request, subscribe } from "./client.js";
+import { Icon } from "./Icon.js";
 import { Message } from "./Message.js";
 import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
@@ -35,7 +36,15 @@ function select(id: string) {
   set({ error: "" });
   void refresh();
 }
+function newFolder() {
+  return (
+    new Date().toISOString().slice(0, 10) +
+    "-" +
+    crypto.randomUUID().slice(0, 8)
+  );
+}
 function Desk() {
+  const [preview, plan] = useState(newFolder);
   const { state, error, offline } = useDesk();
   const [settings, show] = useState(false),
     [drafts, change] = useState<Record<string, string>>({}),
@@ -47,13 +56,11 @@ function Desk() {
   const [filter, filterBy] = useState("");
   const options = useRef<HTMLDialogElement>(null);
   const [collapsed, collapse] = useState(false);
-  const [theme, setTheme] = useState(
-    () =>
-      localStorage.theme ||
-      (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
-  );
+  const theme =
+    state?.theme ??
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   useEffect(() => {
-    document.documentElement.dataset.theme = localStorage.theme = theme;
+    document.documentElement.dataset.theme = theme;
   }, [theme]);
   const draftKey = state?.view?.id ?? project?.id ?? "";
   const draft = drafts[draftKey] ?? "";
@@ -61,9 +68,13 @@ function Desk() {
     change((old) => ({ ...old, [draftKey]: value }));
   }
   const end = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
   useEffect(() => {
-    end.current?.scrollIntoView();
-  }, [state?.view?.messages.length, settings]);
+    follow.current = true;
+  }, [state?.view?.id, settings]);
+  useEffect(() => {
+    if (follow.current) end.current?.scrollIntoView({ block: "nearest" });
+  }, [state?.view?.messages, settings]);
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
   const { connection: c, view: v } = state,
     p = v?.pending;
@@ -89,6 +100,7 @@ function Desk() {
         id: v?.id,
         project: folder?.id,
         parent: state!.parent,
+        preview,
         name: file.name,
         text,
       });
@@ -107,11 +119,21 @@ function Desk() {
       wait(false);
     }
   }
+  function clearSent() {
+    if (!v && !project) {
+      prepare(undefined);
+      plan(newFolder());
+    }
+    type("");
+  }
   async function act(url: string, data: object = {}) {
     wait(true);
     set({ error: "" });
     try {
-      const result = await request("/" + url, { id: v?.id, ...data });
+      const receipt = url === "send" ? crypto.randomUUID() : undefined;
+      if (receipt) sessionStorage.pending = receipt;
+      const result = await request("/" + url, { id: v?.id, receipt, ...data });
+      if (receipt) delete sessionStorage.pending;
       if (
         url === "history" &&
         (data as { action: string }).action === "delete"
@@ -119,8 +141,7 @@ function Desk() {
         type("");
         home();
       } else if (url === "send") {
-        if (!v && !project) prepare(undefined);
-        type("");
+        clearSent();
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
         url === "folder" &&
@@ -130,6 +151,14 @@ function Desk() {
         home(result);
       } else await refresh();
     } catch (e) {
+      if (url === "send") {
+        if (!(e as { status?: number }).status) {
+          set({ error: "发送回执未知，请核对会话。不会自动重发。" });
+          if (await recover()) clearSent();
+          return;
+        }
+        delete sessionStorage.pending;
+      }
       occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
     } finally {
@@ -142,15 +171,17 @@ function Desk() {
         <h1>
           Luban{" "}
           <button aria-label="收起侧栏" onClick={() => collapse(true)}>
-            ◧
+            <Icon name="menu" />
           </button>
         </h1>
-        <button onClick={() => home()}>＋　新建会话</button>
+        <button onClick={() => home()}>
+          <Icon name="edit" /> 新建会话
+        </button>
         <button
           disabled={busy}
           onClick={() => act("folder", { action: "project" })}
         >
-          ▱　打开项目
+          <Icon name="folder" /> 打开项目
         </button>
         {state.projects.length > 0 && (
           <details open>
@@ -199,16 +230,22 @@ function Desk() {
               </button>
             ))}
         </nav>
-        <button onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
+        <button
+          onClick={() =>
+            act("theme", { theme: theme === "light" ? "dark" : "light" })
+          }
+        >
           {theme === "light" ? "☾　深色主题" : "☼　浅色主题"}
         </button>
-        <button onClick={() => show(true)}>⚙　设置</button>
+        <button onClick={() => show(true)}>
+          <Icon name="settings" /> 设置
+        </button>
       </aside>
       <section>
         <header>
           {collapsed && (
             <button aria-label="展开侧栏" onClick={() => collapse(false)}>
-              ◧
+              <Icon name="menu" />
             </button>
           )}
           <span>{v?.title || "新建会话"}</span>
@@ -266,7 +303,7 @@ function Desk() {
         </header>
         {offline && (
           <strong>
-            本机服务已断开，请从应用菜单重新打开。提交结果请核对历史。
+            连接中断，正在重新连接。任务可能仍在运行，若应用已退出，请从应用菜单重新打开。
           </strong>
         )}
         {state.warning && <strong>{state.warning}</strong>}
@@ -308,7 +345,14 @@ function Desk() {
           </>
         ) : (
           <>
-            <article className={v ? "" : "home"}>
+            <article
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                follow.current =
+                  el.scrollTop + el.clientHeight >= el.scrollHeight - 60;
+              }}
+              className={v ? "" : "home"}
+            >
               {!v ? (
                 <div className="intro">
                   <h2>今天想完成什么？</h2>
@@ -356,18 +400,24 @@ function Desk() {
                 ))
               )}
               {v?.interrupted && (
-                <strong>上次运行中断，请核对文件后再继续。</strong>
+                <strong>
+                  上次运行中断，结果未知。请检查工作目录与残留进程，旧确认已失效，不会自动重跑。
+                </strong>
               )}
               {v?.error && <strong>{v.error}</strong>}
               <div ref={end} />
             </article>
             <footer>
-              {p && (
+              {p && !offline && (
                 <div className="review">
                   <b>等待确认 · 仅本次操作</b>
+                  <pre>{p.command.split("\n")[0].slice(0, 160)}</pre>
                   <p>{p.reason} 操作可能无法撤销。</p>
                   <p>{v?.cwd}</p>
-                  <pre>{p.command}</pre>
+                  <details>
+                    <summary>命令与参数</summary>
+                    <pre>{p.command}</pre>
+                  </details>
                   <button
                     onClick={() => act("decide", { request: p.id, yes: true })}
                   >
@@ -385,7 +435,15 @@ function Desk() {
                   打开工作目录
                 </button>
               )}
-              {v?.running && <span>{v.activity || "正在准备…"}</span>}
+              {v?.running && (
+                <span className="activity" title={v.activity}>
+                  {offline
+                    ? "正在核对运行状态…"
+                    : p
+                      ? "等待确认"
+                      : v.activity || "正在准备…"}
+                </span>
+              )}
               <div className="composer">
                 <textarea
                   disabled={busy}
@@ -406,25 +464,39 @@ function Desk() {
                   />
                   {!v?.running && (
                     <button
-                      disabled={busy || offline || v?.unavailable}
+                      disabled={
+                        busy ||
+                        offline ||
+                        v?.unavailable ||
+                        current !== (v?.id ?? "")
+                      }
                       aria-label="添加材料"
                       title="复制 UTF-8 文本材料，重名时另存"
                       onClick={() => picker.current?.click()}
                     >
-                      ＋
+                      <Icon name="plus" />
                     </button>
                   )}
                   <span className="path">
                     {v?.cwd ??
                       folder?.cwd ??
-                      state.parent + " / 待创建独立目录"}
+                      state.parent +
+                        (state.parent.includes("\\") ? "\\" : "/") +
+                        preview +
+                        " · 待创建"}
                   </span>
                   <button onClick={() => show(true)}>
                     {c.provider} · {c.model} · {c.host} ⌄
                   </button>
                   {v?.running ? (
-                    <button disabled={busy} onClick={() => act("stop")}>
-                      停止
+                    <button
+                      className="stop"
+                      aria-label="停止"
+                      title="停止"
+                      disabled={v.stopping || offline}
+                      onClick={() => act("stop", { runId: v.runId })}
+                    >
+                      ■
                     </button>
                   ) : (
                     <button
@@ -444,11 +516,12 @@ function Desk() {
                               model: c.model,
                               project: v ? undefined : folder?.id,
                               parent: state.parent,
+                              preview,
                             })
                           : show(true)
                       }
                     >
-                      {c.configured ? "↑" : "先连接模型"}
+                      {c.configured ? <Icon name="up" /> : "先连接模型"}
                     </button>
                   )}
                 </div>
@@ -464,8 +537,56 @@ function Desk() {
   );
 }
 createRoot(document.getElementById("root")!).render(<Desk />);
+// A missing response is reconciled only by reads. Never replay the original POST.
+async function recover() {
+  let accepted = false;
+  const key = sessionStorage.pending;
+  if (key) {
+    try {
+      const { id } = await request("/receipt?key=" + encodeURIComponent(key));
+      if (id && key === sessionStorage.pending) {
+        accepted = true;
+        current = sessionStorage.current = id;
+        delete sessionStorage.pending;
+        set({ error: "已核实发送成功，请查看会话。" });
+      } else set({ error: "回执未知，请先核对历史，不会自动重发。" });
+    } catch {
+      return;
+    }
+  }
+  await refresh();
+  return accepted;
+}
+async function watch() {
+  let delay = 500,
+    scheduled = false;
+  for (;;) {
+    try {
+      await recover();
+      await subscribe(() => {
+        set({ offline: false });
+        delay = 500;
+        if (!scheduled) {
+          scheduled = true;
+          setTimeout(() => {
+            scheduled = false;
+            void refresh();
+          }, 40);
+        }
+      });
+    } catch (e) {
+      if ((e as { status?: number }).status === 401) {
+        set({ offline: true, error: "配对过期，请从应用菜单重新打开。" });
+        return;
+      }
+      set({ offline: true });
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(5000, delay * 2);
+    }
+  }
+}
 connect()
-  .then(() => subscribe(refresh))
+  .then(watch)
   .catch(() =>
     set({ offline: true, error: "连接失效，请从应用菜单重新打开。" }),
   );

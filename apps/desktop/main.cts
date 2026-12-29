@@ -15,6 +15,7 @@ import path from "node:path";
 let win: BrowserWindow | undefined,
   tray: Tray,
   child: UtilityProcess | undefined,
+  running = false,
   quitting = false,
   ready = false;
 function open(browser = false) {
@@ -104,6 +105,7 @@ async function boot() {
   });
   const timer = setTimeout(() => proc.kill(), 30000);
   proc.on("message", async (m) => {
+    if (m.type === "activity") running = m.running;
     if (m.type === "pick") {
       try {
         const result = await dialog.showOpenDialog({
@@ -137,6 +139,8 @@ async function boot() {
   });
   proc.on("exit", () => {
     clearTimeout(timer);
+    const crashed = ready;
+    running = false;
     child = undefined;
     ready = false;
     if (quitting) {
@@ -147,7 +151,10 @@ async function boot() {
     if (
       dialog.showMessageBoxSync({
         type: "error",
-        message: "本机服务未能运行，请检查安装和数据目录权限。",
+        message: crashed ? "本机服务意外退出" : "本机服务未能启动",
+        detail: crashed
+          ? "重启后可查看已保存的会话。请检查工作目录及残留进程，未完成的操作不会自动重跑。"
+          : "请检查安装与数据目录权限。",
         buttons: ["重试", "退出"],
       }) === 0
     )
@@ -164,6 +171,18 @@ else {
     if (!child) return;
     e.preventDefault();
     if (quitting) return;
+    if (
+      running &&
+      dialog.showMessageBoxSync({
+        type: "warning",
+        message: "仍有会话正在运行",
+        detail: "退出会停止运行并取消待确认操作。已写文件保留。",
+        buttons: ["返回", "停止并退出"],
+        cancelId: 0,
+        defaultId: 0,
+      }) !== 1
+    )
+      return;
     quitting = true;
     child.postMessage({ type: "quit" });
     setTimeout(() => child?.kill(), 5000).unref();

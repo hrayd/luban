@@ -26,6 +26,7 @@ port.on("message", async ({ data }) => {
     service = await listen(path.join(import.meta.dirname, "../web"), link, {
       data: data.data,
       parent: data.parent,
+      activity: (running) => port.postMessage({ type: "activity", running }),
       pick: (title) =>
         new Promise((resolve) => {
           const id = ++next;
@@ -40,6 +41,7 @@ port.on("message", async ({ data }) => {
   if (data.type === "ticket")
     port.postMessage({ ...data, url: service.ticket() });
   if (data.type === "quit") {
+    for (const resolve of choices.values()) resolve();
     await service?.close();
     process.exit(0);
   }

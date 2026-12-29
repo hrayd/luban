@@ -38,7 +38,8 @@ export async function subscribe(update: () => void) {
   const response = await fetch("/api/events", {
     headers: { Authorization: "Bearer " + sessionStorage.token },
   });
-  if (!response.ok || !response.body) throw Error();
+  if (!response.ok || !response.body)
+    throw Object.assign(Error(), { status: response.status });
   const reader = response.body.getReader();
   while (!(await reader.read()).done) update();
   throw Error();

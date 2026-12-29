@@ -327,3 +327,56 @@ input[hidden] {
 .result button {
   flex: none;
 }
+.stop {
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  text-align: center;
+  padding: 0;
+}
+.stop:hover {
+  background: var(--ink);
+  opacity: 0.8;
+}
+button svg,
+.tool svg,
+.result svg {
+  display: inline-block;
+  vertical-align: -3px;
+}
+aside > button svg,
+.tool svg,
+.result svg {
+  margin-right: 6px;
+}
+.composer button[aria-label="发送"] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  text-align: center;
+}
+.activity {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool summary {
+  list-style: none;
+}
+.tool summary:after {
+  content: "　›";
+}
+.tool[open] summary:after {
+  content: "　⌄";
+}
+.result span {
+  font-weight: 550;
+}
+.review pre {
+  font-size: 12px;
+}

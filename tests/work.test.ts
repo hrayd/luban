@@ -256,3 +256,42 @@ test("aliases and nested projects busy through approval, independent project run
   await w.stop(id);
   expect(w.decide(id, token, true)).toBe(false);
 });
+test.skipIf(process.platform === "win32")(
+  "Pi stops the managed shell and child; stale run cannot stop next task",
+  async () => {
+    const data = mkdtempSync(join(tmpdir(), "luban-"));
+    const w = new Work(data, join(data, "parent"), () => {});
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          answer(
+            "",
+            { command: "sleep 30 & echo $$ $! > processes.txt; wait" },
+            "bash",
+          ),
+        )
+        .mockResolvedValueOnce(answer("完成")),
+    );
+    const id = w.start("测试停止", "fake");
+    const token = w.view(id).runId!;
+    await vi.waitFor(() => expect(w.view(id).pending).toBeDefined());
+    w.decide(id, w.view(id).pending!.id, true);
+    const marker = join(w.directory(id), "processes.txt");
+    await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
+    const pids = readFileSync(marker, "utf8").trim().split(" ").map(Number);
+    expect(pids).toHaveLength(2);
+    await w.stop(id, token);
+    await vi.waitFor(() => {
+      for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
+    });
+    expect(existsSync(marker)).toBe(true);
+    expect(w.view(id).running).toBe(false);
+    w.start("下一次", "fake", id);
+    await w.stop(id, token);
+    await vi.waitFor(() => expect(w.view(id).running).toBe(false));
+    expect(w.view(id).messages.at(-1)?.text).toBe("完成");
+  },
+  10000,
+);

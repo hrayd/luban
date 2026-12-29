@@ -40,7 +40,11 @@ export function verify(item: Binding) {
   throw new Notice("原目录不可用或已被替换，请重新定位原目录。");
 }
 type Folder = Binding & { id: string };
-type Preferences = { parent?: Folder; recent: Folder[] };
+type Preferences = {
+  theme?: "light" | "dark";
+  parent?: Folder;
+  recent: Folder[];
+};
 export class Folders {
   private path: string;
   private prefs: Preferences = { recent: [] };
@@ -56,6 +60,7 @@ export class Folders {
         const v = JSON.parse(readFileSync(this.path, "utf8"));
         if (
           !Array.isArray(v.recent) ||
+          (v.theme !== undefined && !["light", "dark"].includes(v.theme)) ||
           ![...v.recent, ...(v.parent === undefined ? [] : [v.parent])].every(
             (f) =>
               f &&
@@ -70,6 +75,13 @@ export class Folders {
         this.warning = "目录配置损坏。原件已保留，请退出后恢复 folders.json。";
       }
     }
+  }
+  get theme() {
+    return this.prefs.theme;
+  }
+  setTheme(theme: string) {
+    if (theme !== "light" && theme !== "dark") throw new Notice("主题不可用");
+    this.save({ ...this.prefs, theme });
   }
   get parent() {
     return this.prefs.parent?.cwd ?? this.base;
@@ -130,7 +142,7 @@ export class Folders {
     this.drafts.set(item.id, item);
     return { id: item.id, cwd };
   }
-  resolve(project?: string, expected?: string) {
+  resolve(project?: string, expected?: string, preview?: string) {
     if (project) {
       const item =
         this.prefs.recent.find((r) => r.id === project) ??
@@ -142,12 +154,19 @@ export class Folders {
     if (expected && expected !== this.parent)
       throw new Notice("默认位置已变化，请核对后再试。");
     if (this.prefs.parent) verify(this.prefs.parent);
+    if (
+      preview !== undefined &&
+      (typeof preview !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(preview))
+    )
+      throw new Notice("请刷新后重新确认工作目录。");
     mkdirSync(this.parent, { recursive: true });
     if (lstatSync(this.parent).isSymbolicLink())
       throw new Notice("工作区父目录不能为链接");
     const sub = join(
       this.parent,
-      new Date().toISOString().slice(0, 10) + "-" + randomUUID().slice(0, 8),
+      preview ??
+        new Date().toISOString().slice(0, 10) + "-" + randomUUID().slice(0, 8),
     );
     mkdirSync(sub);
     return realpathSync(sub);

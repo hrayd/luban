@@ -11,6 +11,7 @@ export async function listen(
   web: string,
   link?: Link,
   options?: {
+    activity?: (running: boolean) => void;
     pick?: (title: string) => Promise<string | undefined>;
     data: string;
     parent: string;
@@ -30,8 +31,17 @@ export async function listen(
     tickets.set(key, Date.now() + 30000);
     return origin + "/#" + key;
   }
+  let running = false,
+    closingHost = false;
+  const receipts = new Map<string, string>();
   function notify() {
-    for (const res of streams) res.write("data: update\n\n");
+    if (work && work.running !== running) {
+      running = work.running;
+      options?.activity?.(running);
+    }
+    if (closingHost) return;
+    for (const res of streams)
+      if (!res.writableEnded && !res.destroyed) res.write("data: update\n\n");
   }
   api.addHook("onRequest", async (req, res) => {
     res.header(
@@ -41,6 +51,7 @@ export async function listen(
     res
       .header("Cache-Control", "no-store")
       .header("Referrer-Policy", "no-referrer");
+    if (closingHost) return res.code(503).send();
     const h = req.headers;
     if (
       h.host !== origin.slice(7) ||
@@ -120,6 +131,11 @@ export async function listen(
       return {};
     },
   );
+  api.post<{ Body: { theme: string } }>("/api/theme", async ({ body }) => {
+    work?.folders.setTheme(body.theme);
+    notify();
+    return {};
+  });
   api.setErrorHandler((err, __, res) =>
     res.code(400).send({
       owner: err instanceof Occupied ? err.owner : undefined,
@@ -133,6 +149,7 @@ export async function listen(
     "/api/state",
     async ({ query }) => ({
       connection: link?.status(),
+      theme: work?.folders.theme,
       parent: work?.folders.parent,
       projects: work?.folders.list(),
       warning: work?.warning || work?.folders.warning,
@@ -146,6 +163,8 @@ export async function listen(
   api.post<{
     Body: {
       id?: string;
+      preview?: string;
+      receipt?: string;
       project?: string;
       parent?: string;
       text: string;
@@ -163,21 +182,36 @@ export async function listen(
       return res
         .code(409)
         .send({ message: "请先恢复原会话的模型连接，或直接开始新会话。" });
-    return {
-      id: work.start(
-        body.text,
-        link.credential(),
-        body.id,
-        link.current(),
-        body.project,
-        body.parent,
-      ),
-    };
+    const key = body.receipt;
+    if (key && (typeof key !== "string" || key.length > 64)) throw Error();
+    if (key && receipts.has(key)) return { id: receipts.get(key) };
+    const id = work.start(
+      body.text,
+      link.credential(),
+      body.id,
+      link.current(),
+      body.project,
+      body.parent,
+      body.preview,
+    );
+    if (key) {
+      receipts.set(key, id);
+      if (receipts.size > 512) receipts.delete(receipts.keys().next().value!);
+    }
+    return { id };
   });
-  api.post<{ Body: { id: string } }>("/api/stop", async ({ body }) => {
-    await work?.stop(body.id);
-    return {};
-  });
+  api.get<{ Querystring: { key: string } }>(
+    "/api/receipt",
+    async ({ query }) => ({ id: receipts.get(query.key) }),
+  );
+  api.post<{ Body: { id: string; runId: string } }>(
+    "/api/stop",
+    async ({ body }) => {
+      if (!body.runId) throw Error();
+      await work?.stop(body.id, body.runId);
+      return {};
+    },
+  );
   api.post<{ Body: { id: string; request: string; yes: boolean } }>(
     "/api/decide",
     async ({ body }) => {
@@ -225,7 +259,9 @@ export async function listen(
     origin,
     notify,
     async close() {
+      closingHost = true;
       for (const s of streams) s.end();
+      streams.clear();
       const closing = api.close();
       await work?.shutdown();
       await closing;

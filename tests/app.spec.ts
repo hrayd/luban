@@ -316,3 +316,144 @@ test("busy project draft survives while another window awaits review", async () 
     await app.close();
   }
 });
+test("lost receipt, SSE recovery, window close and Host crash never replay", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const desktop = await app.firstWindow();
+    await desktop.getByText("连接模型服务").click();
+    await desktop.getByLabel("API Key").fill("controlled-only");
+    await desktop.getByText("测试并保存").click();
+    await expect(desktop.getByText("已验证 · 仅本次")).toBeVisible();
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
+    );
+    await expect
+      .poll(() => app.evaluate(() => global.browserTicket))
+      .toBeTruthy();
+    const web = await browser.newPage();
+    let count = 0,
+      events = 0;
+    web.on("request", (r) => {
+      if (r.url().endsWith("/api/send")) count++;
+      if (r.url().endsWith("/api/events")) events++;
+    });
+    await web.route("**/api/events", (r) => r.abort(), { times: 1 });
+    await web.goto(await app.evaluate(() => global.browserTicket));
+    await expect.poll(() => events).toBeGreaterThan(1);
+    await web.route(
+      "**/api/send",
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    const nextTheme = await web.evaluate(() =>
+      document.documentElement.dataset.theme === "light" ? "dark" : "light",
+    );
+    await web.getByText(/色主题/).click();
+    await expect(desktop.locator("html")).toHaveAttribute(
+      "data-theme",
+      nextTheme,
+    );
+    await web.locator("textarea").fill("虚构会议");
+    await web.getByRole("button", { name: "发送" }).click();
+    await expect(web.getByText("纪要已生成")).toBeVisible();
+    await web.getByText("新建会话").click();
+    await expect(web.locator("textarea")).toHaveValue("");
+    await web.locator("nav button").first().click();
+    await expect(web.getByText("纪要已生成")).toBeVisible();
+    await web.reload();
+    await expect(web.getByText("纪要已生成")).toBeVisible();
+    expect(count).toBe(1);
+    await web.locator("textarea").fill("继续");
+    await web.getByRole("button", { name: "发送" }).click();
+    await expect(web.getByText("允许一次")).toBeVisible();
+    const snapshot = await web.evaluate(async () =>
+      (
+        await fetch("/api/state?id=" + sessionStorage.current, {
+          headers: { Authorization: "Bearer " + sessionStorage.token },
+        })
+      ).json(),
+    );
+    await desktop.close();
+    await web.reload();
+    await expect(web.getByText("允许一次")).toBeVisible();
+    expect(count).toBe(2);
+    const next = app.waitForEvent("window");
+    await app.evaluate(() => global.host.kill());
+    const recovered = await next;
+    await expect(recovered.locator("html")).toHaveAttribute(
+      "data-theme",
+      nextTheme,
+    );
+    await recovered.locator("nav button").first().click();
+    await expect(recovered.getByText(/上次运行中断/)).toBeVisible();
+    await expect(recovered.getByText("允许一次")).toHaveCount(0);
+    expect(
+      await recovered.evaluate(
+        async (d) =>
+          (
+            await fetch("/api/decide", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: "Bearer " + sessionStorage.token,
+              },
+              body: JSON.stringify(d),
+            })
+          ).status,
+        { id: snapshot.view.id, request: snapshot.view.pending.id, yes: true },
+      ),
+    ).toBe(400);
+    expect(readFileSync(join(snapshot.view.cwd, "会议纪要.md"), "utf8")).toBe(
+      "绿组待确认",
+    );
+    await expect(web.getByText(/连接中断/)).toBeVisible();
+    expect(count).toBe(2);
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
+test("quit can return or stop pending work without deleting files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByText("连接模型服务").click();
+    await page.getByLabel("API Key").fill("controlled-only");
+    await page.getByText("测试并保存").click();
+    await page.locator("textarea").fill("虚构纪要");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText("纪要已生成")).toBeVisible();
+    await page.locator("textarea").fill("继续");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText("允许一次")).toBeVisible();
+    await app.evaluate(({ app }) => {
+      global.quitChoice = 0;
+      app.quit();
+    });
+    expect(await app.evaluate(() => global.promptText)).toContain("运行");
+    await expect(page.getByText("允许一次")).toBeVisible();
+    const closed = app.waitForEvent("close");
+    await app.evaluate(({ Menu }) => {
+      global.quitChoice = 1;
+      Menu.getApplicationMenu()!.items[0].submenu!.items[2].click();
+    });
+    await closed;
+  } finally {
+    await app.close().catch(() => {});
+  }
+  const [item] = JSON.parse(readFileSync(join(dir, "history.json"), "utf8"));
+  expect(item.interrupted).toBe(false);
+  expect(readFileSync(join(item.cwd, "会议纪要.md"), "utf8")).toBe(
+    "绿组待确认",
+  );
+});

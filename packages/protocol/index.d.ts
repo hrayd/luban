@@ -19,6 +19,8 @@ export type Pending = { id: string; command: string; reason: string };
 export type View = Entry & {
   unavailable: boolean;
   messages: Line[];
+  runId?: string;
+  stopping?: boolean;
   activity?: string;
   running: boolean;
   pending?: Pending;
@@ -32,6 +34,7 @@ export type Connection = Preset & {
   persistent: boolean;
 };
 export type State = {
+  theme?: "dark" | "light";
   projects: { id: string; cwd: string }[];
   warning?: string;
   parent: string;
