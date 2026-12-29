@@ -41,6 +41,7 @@ function Desk() {
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
   const [project, choose] = useState<{ id: string; cwd: string }>();
+  const [owner, occupied] = useState<string>();
   const [prepared, prepare] = useState<{ id: string; cwd: string }>();
   const picker = useRef<HTMLInputElement>(null);
   const [filter, filterBy] = useState("");
@@ -100,6 +101,7 @@ function Desk() {
             : "",
       });
     } catch (e) {
+      occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
     } finally {
       wait(false);
@@ -128,6 +130,7 @@ function Desk() {
         home(result);
       } else await refresh();
     } catch (e) {
+      occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
     } finally {
       wait(false);
@@ -275,7 +278,14 @@ function Desk() {
             </button>
           </strong>
         )}
-        {error && <strong>{error}</strong>}
+        {error && (
+          <strong>
+            {error}
+            {owner && (
+              <button onClick={() => select(owner)}>查看占用会话</button>
+            )}
+          </strong>
+        )}
         {settings ? (
           <>
             <div className="prefs">
@@ -354,7 +364,9 @@ function Desk() {
             <footer>
               {p && (
                 <div className="review">
-                  {p.reason}
+                  <b>等待确认 · 仅本次操作</b>
+                  <p>{p.reason} 操作可能无法撤销。</p>
+                  <p>{v?.cwd}</p>
                   <pre>{p.command}</pre>
                   <button
                     onClick={() => act("decide", { request: p.id, yes: true })}

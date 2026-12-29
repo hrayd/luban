@@ -21,12 +21,17 @@ export async function request(url: string, body?: unknown) {
     method: body ? "POST" : "GET",
     body: JSON.stringify(body),
   });
-  if (!response.ok)
-    throw Error(
-      response.status === 401
-        ? "请从应用菜单重新打开。"
-        : (await response.json()).message,
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw Object.assign(
+      Error(
+        response.status === 401
+          ? "请从应用菜单重新打开。"
+          : data.message || "请求失败",
+      ),
+      { owner: data.owner, status: response.status },
     );
+  }
   return response.json();
 }
 export async function subscribe(update: () => void) {

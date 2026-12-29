@@ -46,13 +46,11 @@ test("desktop and browser share one Pi run", async () => {
     const desktop = await app.firstWindow();
 
     await expect(desktop.getByText("今天想完成什么？")).toBeVisible();
-    await desktop
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "会议.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("虚构会议"),
-      });
+    await desktop.locator("input[type=file]").setInputFiles({
+      name: "会议.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("虚构会议"),
+    });
     await expect(desktop.locator("textarea")).toHaveValue(/会议.txt/);
     await desktop.locator("textarea").fill("整理会议");
     await desktop.getByRole("button", { name: "先连接模型" }).click();
@@ -89,7 +87,36 @@ test("desktop and browser share one Pi run", async () => {
     expect(web.url()).not.toContain("#");
     await web.locator("textarea").fill("继续");
     await web.getByRole("button", { name: "发送" }).click();
-    await desktop.getByRole("button", { name: "拒绝" }).click();
+    await expect(desktop.getByRole("button", { name: "拒绝" })).toBeVisible();
+    await expect(web.getByRole("button", { name: "允许一次" })).toBeVisible();
+    const decision = await desktop.evaluate(async () => {
+      const id = sessionStorage.current;
+      const { view } = await (
+        await fetch("/api/state?id=" + id, {
+          headers: { Authorization: "Bearer " + sessionStorage.token },
+        })
+      ).json();
+      return { id, request: view.pending.id, yes: false };
+    });
+    const replies = await Promise.all(
+      [desktop, web].map((page) =>
+        page.evaluate(
+          async (d) =>
+            (
+              await fetch("/api/decide", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: "Bearer " + sessionStorage.token,
+                },
+                body: JSON.stringify(d),
+              })
+            ).status,
+          decision,
+        ),
+      ),
+    );
+    expect(replies.sort()).toEqual([200, 400]);
     await expect(web.getByText("已保留原件")).toBeVisible();
     expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
     await web.getByLabel("会话选项").click();
@@ -241,6 +268,49 @@ test("both entrances use desktop picker without creating a default folder", asyn
     expect(
       (await import("node:fs")).existsSync(join(dir, "Luban 工作区")),
     ).toBe(false);
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
+test("busy project draft survives while another window awaits review", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-")),
+    project = mkdtempSync(join(tmpdir(), "harbor-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const desktop = await app.firstWindow();
+    await app.evaluate((_, p) => (global.pick = p), project);
+    await desktop.locator("aside").getByText("打开项目").click();
+    await desktop.getByText("连接模型服务").click();
+    await desktop.getByLabel("API Key").fill("controlled-only");
+    await desktop.getByText("测试并保存").click();
+    await desktop.locator("textarea").fill("整理会议");
+    await desktop.getByRole("button", { name: "发送" }).click();
+    await expect(desktop.getByText("纪要已生成")).toBeVisible();
+    await desktop.locator("textarea").fill("继续");
+    await desktop.getByRole("button", { name: "发送" }).click();
+    await expect(desktop.getByText("允许一次")).toBeVisible();
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
+    );
+    await expect
+      .poll(() => app.evaluate(() => global.browserTicket))
+      .toBeTruthy();
+    const web = await browser.newPage();
+    await web.goto(await app.evaluate(() => global.browserTicket));
+    await web.locator(".recent button").first().click();
+    await web.locator("textarea").fill("保留这一项");
+    await web.getByRole("button", { name: "发送" }).click();
+    await expect(web.getByText("查看占用会话")).toBeVisible();
+    await expect(web.locator("textarea")).toHaveValue("保留这一项");
+    await web.getByText("查看占用会话").click();
+    await web.getByText("拒绝").click();
+    await expect(desktop.getByText("已保留原件")).toBeVisible();
+    await web.locator(".recent button").first().click();
+    await expect(web.locator("textarea")).toHaveValue("保留这一项");
   } finally {
     await browser.close();
     await app.close();

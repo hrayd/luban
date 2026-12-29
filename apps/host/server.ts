@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
 import { Notice } from "./folders.js";
-import { Work } from "./work.js";
+import { Work, Occupied } from "./work.js";
 import type { Link } from "./connection.js";
 const nonce = () => randomBytes(32).toString("hex");
 export async function listen(
@@ -122,6 +122,7 @@ export async function listen(
   );
   api.setErrorHandler((err, __, res) =>
     res.code(400).send({
+      owner: err instanceof Occupied ? err.owner : undefined,
       message:
         err instanceof Notice
           ? err.message
@@ -180,7 +181,10 @@ export async function listen(
   api.post<{ Body: { id: string; request: string; yes: boolean } }>(
     "/api/decide",
     async ({ body }) => {
-      if (!work?.decide(body.id, body.request, body.yes === true))
+      if (
+        typeof body.yes !== "boolean" ||
+        !work?.decide(body.id, body.request, body.yes === true)
+      )
         throw Error();
       return {};
     },

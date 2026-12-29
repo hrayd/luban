@@ -218,3 +218,41 @@ test("UTF8 imports, native diff, exit code, truncation and moved results", async
   );
   expect(() => w.locate(id, "清单.csv")).toThrow("重新定位");
 }, 10000);
+test("aliases and nested projects busy through approval, independent project runs", async () => {
+  const root = mkdtempSync(join(tmpdir(), "luban-"));
+  const w = new Work(join(root, "data"), join(root, "default"), () => {});
+  const a = join(root, "a"),
+    sub = join(a, "b"),
+    c = join(root, "c"),
+    alias = join(root, "alias");
+  mkdirSync(sub, { recursive: true });
+  mkdirSync(c);
+  (await import("node:fs")).symlinkSync(a, alias, "junction");
+  const ids = [a, sub, c, alias].map((f) => w.folders.choose(f).id);
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        answer(
+          "",
+          { command: "rm sample" },
+          process.platform === "win32" ? "powershell" : "bash",
+        ),
+      )
+      .mockResolvedValueOnce(answer("已完成")),
+  );
+  const start = (index: number) =>
+    w.start("虚构清单", "fake", undefined, undefined, ids[index]);
+  const id = start(0);
+  await vi.waitFor(() => expect(w.view(id).pending).toBeDefined());
+  for (const i of [0, 1, 3]) expect(() => start(i)).toThrow("使用");
+  expect(() =>
+    w.importText({ name: "a.txt", text: "甲", project: ids[1] }),
+  ).toThrow("使用");
+  const other = start(2);
+  await vi.waitFor(() => expect(w.view(other).running).toBe(false));
+  const token = w.view(id).pending!.id;
+  await w.stop(id);
+  expect(w.decide(id, token, true)).toBe(false);
+});

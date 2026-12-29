@@ -1,5 +1,12 @@
 import { Review, tools, target } from "./tools.js";
-import { Folders, verify, identity, Notice, atomic } from "./folders.js";
+import {
+  contains,
+  Folders,
+  verify,
+  identity,
+  Notice,
+  atomic,
+} from "./folders.js";
 import {
   writeFileSync,
   unlinkSync,
@@ -109,6 +116,11 @@ type Run = {
   messages: Line[];
   done?: Promise<void>;
 };
+export class Occupied extends Notice {
+  constructor(readonly owner: string) {
+    super("目录正被其他会话使用。已保留草稿，不会自动排队。");
+  }
+}
 export class Work {
   readonly folders: Folders;
   private file: string;
@@ -219,6 +231,12 @@ export class Work {
   directory(id: string) {
     return verify(this.lookup(id));
   }
+  private available(cwd: string) {
+    for (const id of this.active.keys()) {
+      const other = this.lookup(id).cwd;
+      if (contains(cwd, other) || contains(other, cwd)) throw new Occupied(id);
+    }
+  }
   importText(body: {
     id?: string;
     project?: string;
@@ -240,6 +258,7 @@ export class Work {
         "请使用 UTF-8 文本、Markdown、CSV 或源码。其他格式请粘贴文字。",
       );
     const cwd = id ? this.directory(id) : this.folders.resolve(project, parent);
+    this.available(cwd);
     const ext = extname(name);
     for (let n = 0; n < 1000; n++) {
       const copy = n ? name.slice(0, -ext.length) + " (" + n + ")" + ext : name;
@@ -302,15 +321,14 @@ export class Work {
     expected?: string,
   ) {
     if (this.warning) throw new Notice(this.warning);
-    if (!text.trim() || !key || (id && this.active.has(id)))
-      throw Error("无法开始");
+    if (!text.trim() || !key) throw Error("无法开始");
     const dir = join(this.data, "sessions");
     let item: RecordInfo, manager: SessionManager;
     if (id) {
       item = this.lookup(id);
       if ((item.modelId ?? defaultModel.id) !== model.id)
         throw Error("请恢复此会话的模型连接");
-      verify(item);
+      this.available(verify(item));
       if (!existsSync(item.file)) throw Error("未保存历史");
       manager = SessionManager.open(item.file, dir);
       if (
@@ -320,6 +338,7 @@ export class Work {
         throw Error("历史关联不匹配");
     } else {
       const cwd = this.folders.resolve(projectId, expected);
+      this.available(cwd);
       manager = SessionManager.create(cwd, dir);
       item = {
         modelId: model.id,
@@ -340,7 +359,7 @@ export class Work {
       throw e;
     }
     const run: Run = {
-      review: new Review(this.notify),
+      review: new Review(this.notify, item.cwd, text),
       stopped: false,
       messages: [
         ...project(manager.buildSessionContext().messages, item.cwd),
@@ -430,7 +449,7 @@ export class Work {
     const run = this.active.get(id);
     if (!run) return;
     run.stopped = true;
-    run.review.cancel();
+    run.review.close();
     await run.session?.abort();
     await run.done;
   }

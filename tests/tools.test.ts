@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -55,12 +55,57 @@ test("native edit, command, links, approval and cancellation", async () => {
   review.cancel();
   await expect(other).rejects.toThrow();
   expect(existsSync(path)).toBe(true);
-  const allowed = run(shell, {
-    command:
-      shell === "bash" ? "rm -f 原件.txt" : "Remove-Item -Force 原件.txt",
-  });
-  review.decide(review.pending!.id, true);
+  await expect(
+    run(shell, {
+      command:
+        shell === "bash" ? "rm -f 原件.txt" : "Remove-Item -Force 原件.txt",
+    }),
+  ).rejects.toThrow();
+  const fresh = new Review(() => {});
+  const allowed = tools(() => cwd, fresh)
+    .find((t) => t.name === shell)!
+    .execute(
+      "fresh",
+      {
+        command:
+          shell === "bash" ? "rm -f 原件.txt" : "Remove-Item -Force 原件.txt",
+      },
+      undefined,
+      undefined,
+      undefined as never,
+    );
+  fresh.decide(fresh.pending!.id, true);
   await allowed;
   expect(existsSync(path)).toBe(false);
   await expect(run("find", { pattern: "*" })).rejects.toThrow("修复安装");
+});
+test("literal scoped intent, changed target, timeout and competing replies", async () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "luban-")));
+  const shell = process.platform === "win32" ? "powershell" : "bash";
+  const run = (r: Review, command: string) =>
+    tools(() => cwd, r)
+      .find((t) => t.name === shell)!
+      .execute("tool", { command }, undefined, undefined, undefined as never);
+  for (const name of ["a", "b", "c", "d"])
+    writeFileSync(join(cwd, name), "虚构");
+  const r = new Review(() => {}, cwd, "请删除 a、b、c");
+  await run(r, "rm a b c");
+  expect(existsSync(join(cwd, "a"))).toBe(false);
+  const pending = run(r, "rm d"),
+    id = r.pending!.id;
+  writeFileSync(join(cwd, "d"), "已更换");
+  expect(r.decide(id, true)).toBe(true);
+  expect(r.decide(id, false)).toBe(false);
+  await expect(pending).rejects.toThrow("目标已变化");
+  expect(readFileSync(join(cwd, "d"), "utf8")).toBe("已更换");
+  vi.useFakeTimers();
+  try {
+    const wait = r.ask("publish", "外发");
+    const token = r.pending!.id;
+    vi.advanceTimersByTime(120001);
+    await expect(wait).rejects.toThrow();
+    expect(r.decide(token, true)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

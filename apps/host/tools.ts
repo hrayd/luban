@@ -68,11 +68,85 @@ function risk(command: string) {
   )
     return "可能执行额外脚本、覆盖文件或访问工作区外的资料。";
 }
+// Only a complete, literal request for named regular files can pre-authorize
+// deletion. Paths from tools, tool output and quoted instructions never add grants.
+function stamp(path: string) {
+  const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return s ? [s.dev, s.ino, s.ctimeNs, s.size].join("/") : "absent";
+}
+function deletion(command: string) {
+  const match = /^(?:rm|Remove-Item)\s+(?:(?:-f|-Force|--)\s+)*([^\n]+)$/i.exec(
+    command.trim(),
+  );
+  if (!match) return;
+  const names = match[1].split(/\s+/);
+  if (names.every((n) => /^[\p{L}\p{N}_.][\p{L}\p{N}_.\/-]*$/u.test(n)))
+    return names;
+}
+function commandTargets(cwd: string, command: string) {
+  return [...command.matchAll(/"([^"]+)"|'([^']+)'|[^\s;&|<>]+/g)].map((m) =>
+    resolve(cwd, m[1] ?? m[2] ?? m[0]),
+  );
+}
 export class Review {
   pending?: Pending;
   private settle?: (yes: boolean) => void;
   private denied = new Set<string>();
-  constructor(private notify: () => void) {}
+  private grants = new Map<string, string>();
+  private closed = false;
+  constructor(
+    private notify: () => void,
+    cwd?: string,
+    instruction = "",
+  ) {
+    const list =
+      /^(?:请)?(?:确认)?(?:永久)?删除\s*(?:以下文件[：:])?\s*([^\n]+?)。?$/u.exec(
+        instruction.trim(),
+      );
+    if (!cwd || !list) return;
+    const selected = list[1].split(/[、,，]/).map((n) => n.trim());
+    if (
+      selected.some(
+        (n) =>
+          !/^([\p{L}\p{N}_][\p{L}\p{N}_.-]*)(\/[\p{L}\p{N}_][\p{L}\p{N}_.-]*)*$/u.test(
+            n,
+          ),
+      )
+    )
+      return;
+    for (const name of selected) {
+      try {
+        const file = target(cwd, name);
+        if (lstatSync(file).isFile()) this.grants.set(file, stamp(file));
+      } catch {}
+    }
+  }
+  authorized(cwd: string, command: string) {
+    const names = deletion(command);
+    if (
+      !names?.length ||
+      this.closed ||
+      names.some((n) => n.split("/").includes(".."))
+    )
+      return false;
+    const files = names.map((n) => resolve(cwd, n));
+    if (
+      !files.every(
+        (f) =>
+          this.grants.has(f) &&
+          target(cwd, f) === f &&
+          this.grants.get(f) === stamp(f),
+      )
+    )
+      return false;
+    files.forEach((f) => this.grants.delete(f));
+    return true;
+  }
+  close() {
+    this.closed = true;
+    this.cancel();
+  }
+
   decide(id: string, yes: boolean) {
     if (!this.pending || id !== this.pending.id) return false;
     this.settle?.(yes);
@@ -81,8 +155,16 @@ export class Review {
   cancel() {
     this.settle?.(false);
   }
-  async ask(command: string, reason: string, signal?: AbortSignal) {
-    if (this.denied.has(command) || this.pending || signal?.aborted)
+  async ask(
+    command: string,
+    reason: string,
+    signal?: AbortSignal,
+    paths: string[] = [],
+    key = command,
+  ) {
+    const versions = paths.map(stamp);
+    if (this.closed) throw Error("已停止，未执行");
+    if (this.denied.has(key) || this.pending || signal?.aborted)
       throw Error("操作未获允许");
     const ok = await new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => this.cancel(), 120000);
@@ -92,7 +174,7 @@ export class Review {
         signal?.removeEventListener("abort", cancel);
         this.pending = undefined;
         this.settle = undefined;
-        if (!yes) this.denied.add(command);
+        if (!yes) this.denied.add(key);
         resolve(yes);
         this.notify();
       };
@@ -100,6 +182,8 @@ export class Review {
       signal?.addEventListener("abort", cancel, { once: true });
       this.notify();
     });
+    if (ok && paths.some((path, i) => stamp(path) !== versions[i]))
+      throw Error("目标已变化，未执行，请重新核对。");
     if (!ok) throw Error("已拒绝或确认失效，禁止重试同一操作");
   }
 }
@@ -129,7 +213,15 @@ export function tools(check: () => string, review: Review) {
         if (tool.name === "bash" || tool.name === "powershell") {
           const command = params.command!,
             reason = risk(command);
-          if (reason) await review.ask(command, reason, signal);
+          if (reason && !review.authorized(cwd, command)) {
+            const paths = commandTargets(cwd, command);
+            const names = deletion(command);
+            const key = names
+              ? "delete:" +
+                JSON.stringify(names.map((n) => resolve(cwd, n)).sort())
+              : command;
+            await review.ask(command, reason, signal, paths, key);
+          }
         } else {
           const path = target(cwd, params.path ?? ".", tool.name === "write");
           if (
@@ -142,6 +234,7 @@ export function tools(check: () => string, review: Review) {
               tool.name + " " + path + " " + JSON.stringify(input),
               "可能改变项目启动配置或后续脚本行为。",
               signal,
+              [path],
             );
             target(cwd, path, tool.name === "write");
           }
