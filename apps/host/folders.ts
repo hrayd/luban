@@ -45,6 +45,8 @@ export function verify(item: Binding) {
 }
 type Folder = Binding & { id: string; trusted?: boolean };
 type Preferences = {
+  webTipDismissed?: boolean;
+  desktopTipDismissed?: boolean;
   theme?: "light" | "dark";
   parent?: Folder;
   recent: Folder[];
@@ -87,6 +89,16 @@ export class Folders {
         this.warning = protectedMessage(this.path, "目录配置");
       }
     }
+  }
+  get webTipDismissed() {
+    return this.prefs.webTipDismissed === true;
+  }
+  get desktopTipDismissed() {
+    return this.prefs.desktopTipDismissed === true;
+  }
+  dismissWebTip(desktop = false) {
+    const key = desktop ? "desktopTipDismissed" : "webTipDismissed";
+    this.save({ ...this.prefs, [key]: true });
   }
   get theme() {
     return this.prefs.theme;

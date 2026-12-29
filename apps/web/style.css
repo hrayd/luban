@@ -899,14 +899,105 @@ aside .recent {
 [data-frame] main:not(.preferences) {
   background: var(--side);
 }
+[data-frame="darwin"] main:not(.preferences, .collapsed) {
+  grid-template-columns: clamp(248px, 23vw, 260px) minmax(0, 1fr);
+}
 [data-frame] aside {
-  padding-top: 52px;
+  padding-top: 0;
   border-right: 0;
+  gap: 0;
 }
 [data-frame] aside > h1 {
-  padding-bottom: 8px;
+  flex: none;
+  padding: 4px 11px 12px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
 }
-[data-frame] aside::before,
+.windowTools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+aside > .windowTools {
+  height: 44px;
+  justify-content: flex-end;
+  padding-right: 2px;
+  app-region: drag;
+}
+.windowTools button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.windowTools button:hover {
+  color: var(--ink);
+}
+.windowTools svg {
+  width: 18px;
+  height: 18px;
+}
+[data-frame] aside > button {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 36px;
+  padding-inline: 11px;
+}
+[data-frame] aside > button svg {
+  margin-right: 8px;
+}
+[data-frame] .sessionList {
+  margin: 20px 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+[data-frame] .sessionList :is(.recentName, .sessionRow) {
+  min-height: 32px;
+  padding-block: 4px;
+}
+.desktopTip {
+  position: relative;
+  flex: none;
+  margin: 3px 2px 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 13px;
+}
+.desktopTip::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  right: 46px;
+  width: 10px;
+  height: 10px;
+  background: var(--raised);
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+  transform: rotate(45deg);
+}
+.desktopTip button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+.desktopTip p {
+  color: var(--muted);
+  font-size: 12px;
+}
 [data-frame] .preferences::before {
   content: "";
   position: fixed;
@@ -915,15 +1006,26 @@ aside .recent {
   height: 44px;
   app-region: drag;
 }
-[data-frame] aside::before {
-  width: clamp(205px, 23vw, 260px);
-}
-[data-frame] aside > h1 button {
-  position: absolute;
-  top: 6px;
-  left: max(10px, var(--controls-left));
-  color: var(--muted);
+.webTip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 6px 16px;
+  padding: 10px 14px;
+  background: var(--side);
+  border-radius: 12px;
   font-size: 13px;
+}
+.webTip p {
+  color: var(--muted);
+}
+.webTip button {
+  flex: none;
+  background: var(--raised);
+}
+section:has(.webTip) header:not(:empty) {
+  position: static;
 }
 [data-frame] main > section {
   background: var(--paper);

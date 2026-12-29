@@ -1,4 +1,5 @@
 import {
+  ipcMain,
   session,
   safeStorage,
   app,
@@ -13,6 +14,7 @@ import {
 } from "electron";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import type { WebTarget } from "../../packages/protocol/index.js";
 
 // Only the unpackaged Playwright fixture opts in. CLI background startup
 // still needs its tray and must be able to show a window later.
@@ -24,6 +26,26 @@ let win: BrowserWindow | undefined,
   running = false,
   quitting = false,
   ready = false;
+let target: WebTarget = {};
+ipcMain.on("web-target", (event, value: WebTarget) => {
+  if (
+    event.sender !== win?.webContents ||
+    event.senderFrame !== win.webContents.mainFrame
+  )
+    return;
+  target = {
+    session: typeof value?.session === "string" ? value.session : undefined,
+    project: typeof value?.project === "string" ? value.project : undefined,
+    drafts: !!value?.drafts,
+  };
+});
+ipcMain.on("open-web", (event) => {
+  if (
+    event.sender === win?.webContents &&
+    event.senderFrame === win.webContents.mainFrame
+  )
+    open(true);
+});
 function open(browser = false) {
   if (!ready) return;
   if (win && !browser) {
@@ -32,7 +54,25 @@ function open(browser = false) {
     win.focus();
     return;
   }
-  child?.postMessage({ type: "ticket", browser });
+  if (
+    browser &&
+    target.drafts &&
+    dialog.showMessageBoxSync({
+      type: "info",
+      message: "桌面端还有未发送的内容",
+      detail:
+        "草稿和图片不会同步到浏览器。关闭桌面窗口会丢失这些内容，请先保留需要的草稿。",
+      buttons: ["返回", "仍在浏览器中打开"],
+      defaultId: 0,
+      cancelId: 0,
+    }) !== 1
+  )
+    return;
+  child?.postMessage({
+    type: "ticket",
+    browser,
+    target: browser ? target : undefined,
+  });
 }
 function show(url: string) {
   if (win) return open();
@@ -67,7 +107,10 @@ function show(url: string) {
   );
   const window = win;
   win.on("closed", () => {
-    if (win === window) win = undefined;
+    if (win === window) {
+      win = undefined;
+      target = {};
+    }
   });
   void win.loadURL(url);
 }
@@ -201,8 +244,18 @@ async function boot() {
       ready = true;
       if (!process.argv.includes("--luban-background")) open();
     }
-    if (m.type === "ticket")
-      m.browser ? void shell.openExternal(m.url) : show(m.url);
+    if (m.type === "ticket") {
+      if (m.browser) {
+        void shell
+          .openExternal(m.url)
+          .catch(() =>
+            dialog.showErrorBox(
+              "未能打开浏览器",
+              "请检查默认浏览器设置后重试。",
+            ),
+          );
+      } else show(m.url);
+    }
   });
   proc.on("exit", () => {
     clearTimeout(timer);

@@ -77,6 +77,8 @@ export type Connection = Preset & {
 };
 export type State = {
   cli?: string;
+  webTipDismissed?: boolean;
+  desktopTipDismissed?: boolean;
   theme?: "dark" | "light";
   projects: { id: string; cwd: string }[];
   warning?: string;
@@ -95,3 +97,5 @@ export type ComposerMode = {
 };
 
 export type ProjectItem = { path: string; directory: boolean };
+
+export type WebTarget = { session?: string; project?: string; drafts?: boolean };

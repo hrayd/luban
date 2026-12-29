@@ -8,7 +8,10 @@ import { createRequire } from "node:module";
 test.use({ channel: "chrome", headless: true });
 
 async function browserTicket(app: ElectronApplication) {
-  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items[0].submenu!.items[1].click());
+  await app.evaluate(({ Menu }) => {
+    global.browserTicket = "";
+    Menu.getApplicationMenu()!.items[0].submenu!.items[1].click();
+  });
   await expect.poll(() => app.evaluate(() => global.browserTicket)).toBeTruthy();
   return app.evaluate(() => global.browserTicket);
 }
@@ -50,6 +53,100 @@ test("desktop", { tag: "@foreground" }, async () => {
   }
   await expect(fetch(url)).rejects.toThrow();
 });
+async function openFromButton(app: ElectronApplication, desk: Page) {
+  await app.evaluate(() => (global.browserTicket = ""));
+  await desk.getByRole("button", { name: "在浏览器中打开 Luban" }).click();
+  await expect.poll(() => app.evaluate(() => global.browserTicket)).toBeTruthy();
+  return app.evaluate(() => global.browserTicket);
+}
+
+test("Web entry keeps project and drafts safe after closing desktop", async ({ page: web }, info) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-web-"));
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "luban-project-")));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    const entry = desk.locator(".openWeb");
+    await expect(entry).toBeVisible();
+    const tools = desk.locator(".windowTools button");
+    const checkTools = async (name: string) => {
+      await expect(tools).toHaveCount(2);
+      await expect(tools.first()).toHaveAccessibleName("在浏览器中打开 Luban");
+      await expect(tools.last()).toHaveAccessibleName(name);
+      const webBox = (await entry.boundingBox())!;
+      const sideBox = (await tools.last().boundingBox())!;
+      expect(webBox).toMatchObject({ width: 32, height: 32, y: sideBox.y });
+      expect(sideBox.x - webBox.x).toBe(36);
+      if (process.platform === "darwin") expect(webBox.x).toBeGreaterThan(76);
+    };
+    await checkTools("收起侧栏");
+    await expect(desk.locator(".desktopTip")).toBeVisible();
+    await desk.screenshot({ clip: { x: 0, y: 0, width: 320, height: 280 }, path: info.outputPath("guide.png") });
+    const dismissed = desk.waitForResponse("**/api/dismiss-web-tip");
+    await desk.getByLabel("关闭浏览器提示").click();
+    expect((await dismissed).ok()).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "folders.json"), "utf8")).desktopTipDismissed).toBe(true);
+    await desk.reload();
+    await expect(desk.locator("aside h1")).toHaveText("Luban");
+    await expect(desk.locator(".desktopTip")).toHaveCount(0);
+    await expect.poll(() => desk.locator("aside h1").boundingBox()).toMatchObject({ y: 44 });
+    await desk.screenshot({ clip: { x: 0, y: 0, width: 320, height: 240 }, path: info.outputPath("expanded.png") });
+    await web.goto(await openFromButton(app, desk));
+    await expect(web.locator(".openWeb")).toHaveCount(0);
+    await expect(web.locator(".intro")).toBeVisible();
+    await expect(web.locator(".webTip")).toContainText("关闭桌面窗口");
+    await web.getByText("知道了", { exact: true }).click();
+    await expect(web.locator(".webTip")).toHaveCount(0);
+    await app.evaluate((_, p) => (global.pick = p), project);
+    await desk.locator("aside").getByText("打开项目").click();
+    await expect(desk.locator("button.workspace")).toHaveAttribute("title", project);
+    await (await app.browserWindow(desk)).evaluate(win => win.setContentSize(720, 550));
+    await desk.getByText("深色主题", { exact: true }).click();
+    await expect(desk.locator("html")).toHaveAttribute("data-theme", "dark");
+    await checkTools("收起侧栏");
+    await expect(desk.locator("aside > button").last()).toBeInViewport();
+    await desk.screenshot({ path: info.outputPath("narrow-dark.png") });
+    await desk.getByLabel("收起侧栏").click();
+    await checkTools("展开侧栏");
+    await expect(desk.locator("aside h1")).toBeHidden();
+    await desk.screenshot({ clip: { x: 0, y: 0, width: 360, height: 90 }, path: info.outputPath("collapsed.png") });
+    await desk.locator("input[type=file]").setInputFiles("tests/fixtures/inventory.png");
+    await expect(desk.getByText("移除图片")).toBeVisible();
+    await app.evaluate(() => {
+      global.quitChoice = 0;
+      global.browserTicket = "";
+    });
+    await entry.click();
+    await expect.poll(() => app.evaluate(() => global.promptText)).toContain("未发送");
+    expect(await app.evaluate(() => global.browserTicket)).toBe("");
+    await desk.getByText("移除图片").click();
+    await desk.locator("textarea").fill("本机保留");
+    await app.evaluate(() => {
+      global.promptText = "";
+      global.quitChoice = 1;
+    });
+    const ticket = await openFromButton(app, desk);
+    expect(await app.evaluate(() => global.promptText)).toContain("未发送");
+    expect(ticket).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#\w+$/);
+    const next = await web.context().newPage();
+    await next.goto(ticket);
+    await expect(next.locator("button.workspace")).toHaveAttribute("title", project);
+    await expect(next.locator(".webTip")).toHaveCount(0);
+    await expect(next.locator("textarea")).toHaveValue("");
+    await expect(desk.locator("textarea")).toHaveValue("本机保留");
+    await desk.close();
+    await next.getByRole("button", { name: "设置", exact: true }).click();
+    await next.getByRole("button", { name: "返回应用" }).click();
+    await expect(next.locator("button.workspace")).toHaveAttribute("title", project);
+    await next.reload();
+    await expect(next.locator("aside")).toContainText(project.split("/").at(-1)!);
+    await expect(next.locator(".webTip")).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
 test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
@@ -85,9 +182,9 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     await expect.poll(() => app.evaluate(() => global.opened)).toBeTruthy();
     const cwd = await app.evaluate(() => global.opened);
     expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
-    const ticket = await browserTicket(app);
+    const ticket = await openFromButton(app, desktop);
     await web.goto(ticket);
-    await web.getByRole("button", { name: "整理会议" }).click();
+    await expect(web.getByText("纪要已生成")).toBeVisible();
     await expect(web.locator("button.workspace")).toHaveAttribute("title", cwd);
     await web.reload();
     await expect(web.getByText("纪要已生成")).toHaveCount(1);
@@ -96,6 +193,10 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     await web.getByRole("button", { name: "发送" }).click();
     await expect(desktop.getByRole("button", { name: "拒绝" })).toBeVisible();
     await expect(web.getByRole("button", { name: "允许一次" })).toBeVisible();
+    const pending = await web.context().newPage();
+    await pending.goto(await browserTicket(app));
+    await expect(pending.getByRole("button", { name: "允许一次" })).toBeVisible();
+    await pending.close();
     const decision = await desktop.evaluate(async () => {
       const id = sessionStorage.current;
       const { view } = await (

@@ -1,6 +1,9 @@
+import type { WebTarget } from "../../packages/protocol/index.js";
 const ticket = location.hash.slice(1);
 history.replaceState(null, "", "/");
-export async function connect() {
+export async function connect(): Promise<
+  (WebTarget & { cwd?: string }) | undefined
+> {
   if (ticket) {
     const res = await fetch("/api/pair", {
       method: "POST",
@@ -8,9 +11,11 @@ export async function connect() {
       body: JSON.stringify({ ticket }),
     });
     if (!res.ok) throw Error("配对已失效，请从应用菜单重新打开。");
-    sessionStorage.token = (await res.json()).token;
+    const { token, target } = await res.json();
+    sessionStorage.token = token;
+    return target;
   }
-  return request("/state");
+  await request("/state");
 }
 export async function request(
   url: string,

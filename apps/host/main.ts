@@ -86,7 +86,7 @@ port.on("message", async ({ data }) => {
   }
   if (data.type === "saved") saved(data);
   if (data.type === "ticket")
-    port.postMessage({ ...data, url: service.ticket() });
+    port.postMessage({ ...data, url: service.ticket(data.target) });
   if (data.type === "quit") {
     for (const resolve of choices.values()) resolve();
     await service?.close();

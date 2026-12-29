@@ -1,7 +1,7 @@
 import { RunStatus } from "./RunStatus.js";
 import { projectName } from "./project-name.js";
 import { CommandInput } from "./CommandInput.js";
-import type { ComposerMode } from "../../packages/protocol/index.js";
+import type { ComposerMode, WebTarget } from "../../packages/protocol/index.js";
 import { defaultFolder as preview } from "../default-folder.js";
 import { connect, request, subscribe } from "./client.js";
 import { basename, Workspace, ModelPicker } from "./Selectors.js";
@@ -17,9 +17,19 @@ import { create } from "zustand";
 import type { Picture, State } from "../../packages/protocol/index.js";
 import "./style.css";
 
-const useDesk = create<{ state?: State; error: string; offline: boolean }>(
-  () => ({ error: "", offline: false }),
-);
+declare global {
+  interface Window {
+    lubanWeb?: { update(target: WebTarget): void; open(): void };
+  }
+}
+const desktop = window.lubanWeb;
+type Project = State["projects"][number];
+const useDesk = create<{
+  project?: Project;
+  state?: State;
+  error: string;
+  offline: boolean;
+}>(() => ({ error: "", offline: false }));
 const set = useDesk.setState;
 let current = sessionStorage.current || "",
   seq = 0;
@@ -57,11 +67,12 @@ function select(id: string) {
   void refresh();
 }
 function Desk() {
-  const { state, error, offline } = useDesk();
+  const { state, error, offline, project } = useDesk();
   const [settings, show] = useState<boolean | "add">(false),
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
-  const [project, choose] = useState<{ id: string; cwd: string }>();
+
+  const choose = (project?: Project) => set({ project });
   const [owner, occupied] = useState<string>();
   const [prepared, prepare] = useState<{ id: string; cwd: string }>();
   const sendButton = useRef<HTMLButtonElement>(null);
@@ -117,6 +128,62 @@ function Desk() {
   const [imports, setImports] = useState<Record<string, string[]>>({});
   const [copying, setCopying] = useState<string>();
   const draft = drafts[draftKey] ?? "";
+  const hasDrafts =
+    Object.values(drafts).some(Boolean) ||
+    Object.values(pictures).some(Boolean) ||
+    copying !== undefined;
+  const sessionId = state?.view?.id;
+  const projectId = project?.id ?? prepared?.id;
+  useEffect(() => {
+    desktop?.update({
+      session: sessionId,
+      project: sessionId ? undefined : projectId,
+      drafts: hasDrafts,
+    });
+  }, [sessionId, projectId, hasDrafts]);
+  const [tipClosed, closeTip] = useState(false);
+  const showTip =
+    desktop &&
+    state &&
+    !offline &&
+    !tipClosed &&
+    !state.desktopTipDismissed &&
+    !state.webTipDismissed;
+  function dismissTip() {
+    if (!showTip) return;
+    closeTip(true);
+    void request("/dismiss-web-tip", { desktop: true }).catch(() =>
+      set({ error: "本次已关闭提示，未能保存偏好。" }),
+    );
+  }
+  const toggle = (
+    <button
+      aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+      title={collapsed ? "展开侧栏" : "收起侧栏"}
+      onClick={() => collapse(!collapsed)}
+    >
+      <Icon name="menu" />
+    </button>
+  );
+  const tools = desktop ? (
+    <div className="windowTools">
+      <button
+        className="openWeb"
+        aria-label="在浏览器中打开 Luban"
+        title="在浏览器中打开 Luban，关闭桌面窗口后仍可继续工作"
+        disabled={offline}
+        onClick={() => {
+          dismissTip();
+          desktop.open();
+        }}
+      >
+        <Icon name="browser" />
+      </button>
+      {toggle}
+    </div>
+  ) : (
+    toggle
+  );
   function type(value: string) {
     change((old) => ({ ...old, [draftKey]: value }));
   }
@@ -334,12 +401,17 @@ function Desk() {
         />
       )}
       <aside>
-        <h1>
-          Luban{" "}
-          <button aria-label="收起侧栏" onClick={() => collapse(true)}>
-            <Icon name="menu" />
-          </button>
-        </h1>
+        {desktop && !collapsed && tools}
+        {showTip && !collapsed && (
+          <div className="desktopTip">
+            <b>在浏览器中使用 Luban</b>
+            <button aria-label="关闭浏览器提示" onClick={dismissTip}>
+              <Icon name="close" />
+            </button>
+            <p>关闭桌面窗口后也能继续工作</p>
+          </div>
+        )}
+        <h1>Luban{!desktop && !collapsed && tools}</h1>
         <button onClick={() => home()}>
           <Icon name="edit" /> 新建会话
         </button>
@@ -370,7 +442,8 @@ function Desk() {
             act("theme", { theme: theme === "light" ? "dark" : "light" })
           }
         >
-          {theme === "light" ? "☾　深色主题" : "☼　浅色主题"}
+          <Icon name={theme === "light" ? "moon" : "sun"} />
+          {theme === "light" ? "深色主题" : "浅色主题"}
         </button>
         <button onClick={() => settingsPage()}>
           <Icon name="settings" /> 设置
@@ -378,11 +451,7 @@ function Desk() {
       </aside>
       <section>
         <header>
-          {collapsed && (
-            <button aria-label="展开侧栏" onClick={() => collapse(false)}>
-              <Icon name="menu" />
-            </button>
-          )}
+          {collapsed && tools}
           {v && <span>{v.title}</span>}
           {v && (
             <SessionOptions
@@ -396,6 +465,21 @@ function Desk() {
             />
           )}
         </header>
+        {!desktop && !offline && !state.webTipDismissed && (
+          <div className="webTip" role="status">
+            <div>
+              <b>已连接本机 Luban</b>
+              <p>
+                {sessionStorage.desktopDrafts &&
+                  "请先保存桌面端未发送的文字和图片。"}
+                可以关闭桌面窗口，继续在浏览器中工作。请保持 Luban 在后台运行。
+              </p>
+            </div>
+            <button disabled={busy} onClick={() => act("dismiss-web-tip")}>
+              知道了
+            </button>
+          </div>
+        )}
         {!offline &&
           state.history.some(
             (h) => h.status === "待确认" && h.id !== v?.id,
@@ -791,7 +875,18 @@ async function watch() {
   }
 }
 connect()
-  .then(watch)
+  .then((target) => {
+    if (target) {
+      current = sessionStorage.current = target.session || "";
+      if (target.project) {
+        if (target.cwd)
+          set({ project: { id: target.project, cwd: target.cwd } });
+        else set({ error: "原项目不可用，请重新选择项目。" });
+      }
+      sessionStorage.desktopDrafts = target.drafts ? "1" : "";
+    }
+    return watch();
+  })
   .catch(() =>
     set({ offline: true, error: "连接失效，请从应用菜单重新打开。" }),
   );

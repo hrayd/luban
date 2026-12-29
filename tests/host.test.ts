@@ -26,3 +26,46 @@ test("loopback, origin, replay, SSE and shutdown", async () => {
   await api.close();
   await expect(fetch(origin)).rejects.toThrow();
 });
+
+test("browser pairing resolves temporary folders and rejects replaced directories", async () => {
+  const { mkdtempSync, renameSync, mkdirSync, rmSync } =
+    await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const data = mkdtempSync(resolve(tmpdir(), "luban-handoff-"));
+  const parent = resolve(data, "workspace");
+  const api = await listen(resolve("apps/web"), undefined, {
+    data,
+    parent,
+    open() {},
+  });
+  const post = async (route: string, body: object, token = "") => {
+    const res = await fetch(api.origin + "/api/" + route, {
+      method: "POST",
+      headers: {
+        origin: api.origin,
+        "Content-Type": "application/json",
+        authorization: "Bearer " + token,
+      },
+      body: JSON.stringify(body),
+    });
+    expect(res.ok).toBe(true);
+    return res.json();
+  };
+  const pair = (project?: string) =>
+    post("pair", { ticket: api.ticket({ project }).split("#")[1] });
+  try {
+    const { token } = await pair();
+    const { folder } = await post(
+      "import",
+      { name: "demo.txt", text: "示例", parent, preview: "默认项目" },
+      token,
+    );
+    expect((await pair(folder.id)).target.cwd).toBe(folder.cwd);
+    renameSync(folder.cwd, folder.cwd + "-old");
+    mkdirSync(folder.cwd);
+    expect((await pair(folder.id)).target.cwd).toBeUndefined();
+  } finally {
+    await api.close();
+    rmSync(data, { recursive: true, force: true });
+  }
+});

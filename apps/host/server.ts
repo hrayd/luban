@@ -11,6 +11,7 @@ import { Notice } from "./folders.js";
 import { discover, userSkills } from "./skills.js";
 import { Work, Occupied } from "./work.js";
 import type {
+  WebTarget,
   ComposerMode,
   Picture,
   Config,
@@ -33,16 +34,17 @@ export async function listen(
   },
 ) {
   const api = Fastify({ bodyLimit: 1024 * 1024 });
-  const tickets = new Map<string, number>(),
+  const tickets = new Map<string, { expiry: number; target?: WebTarget }>(),
     clients = new Map<string, number>();
   const streams = new Set<ServerResponse>();
   let origin = "";
-  function ticket() {
-    for (const entries of [tickets, clients])
-      for (const [id, expiry] of entries)
-        if (expiry <= Date.now()) entries.delete(id);
+  function ticket(target?: WebTarget) {
+    const now = Date.now();
+    for (const [id, entry] of tickets)
+      if (entry.expiry <= now) tickets.delete(id);
+    for (const [id, expiry] of clients) if (expiry <= now) clients.delete(id);
     const key = nonce();
-    tickets.set(key, Date.now() + 30000);
+    tickets.set(key, { expiry: now + 30000, target });
     return origin + "/#" + key;
   }
   let running = false,
@@ -84,12 +86,22 @@ export async function listen(
   });
   api.post<{ Body: { ticket: string } }>("/api/pair", async (req, res) => {
     const key = req.body?.ticket,
-      expiry = tickets.get(key);
+      entry = tickets.get(key);
     tickets.delete(key);
-    if (!expiry || expiry <= Date.now()) return res.code(401).send();
+    if (!entry || entry.expiry <= Date.now()) return res.code(401).send();
     const token = nonce();
     clients.set("Bearer " + token, Date.now() + 12 * 3600000);
-    return { token };
+    const target = entry.target;
+    if (target?.project && work) {
+      try {
+        // Also resolve temporary bindings for a blank session in an existing directory.
+        const cwd = work.folders.resolve(target.project);
+        return { token, target: { ...target, cwd } };
+      } catch {
+        // Keep pairing usable if the project disappeared between click and pairing.
+      }
+    }
+    return { token, target };
   });
   api.get("/api/skills", async () => {
     if (!options) throw Error();
@@ -226,6 +238,14 @@ export async function listen(
       return {};
     },
   );
+  api.post<{ Body: { desktop?: boolean } }>(
+    "/api/dismiss-web-tip",
+    async ({ body }) => {
+      work?.folders.dismissWebTip(body?.desktop === true);
+      notify();
+      return {};
+    },
+  );
   api.post<{ Body: { theme: string } }>("/api/theme", async ({ body }) => {
     work?.folders.setTheme(body.theme);
     notify();
@@ -246,6 +266,8 @@ export async function listen(
       connection: link?.status(),
       cli: closeCli ? options?.cli : undefined,
       theme: work?.folders.theme,
+      webTipDismissed: work?.folders.webTipDismissed,
+      desktopTipDismissed: work?.folders.desktopTipDismissed,
       parent: work?.folders.parent,
       projects: work?.folders.list(),
       warning: work?.warning || work?.folders.warning || link?.warning,
