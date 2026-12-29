@@ -16,7 +16,7 @@ export async function listen(
   options?: {
     cli?: string;
     activity?: (running: boolean) => void;
-    pick?: (title: string) => Promise<string | undefined>;
+    pick?: (title: string, trustPath?: string) => Promise<string | undefined>;
     data: string;
     parent: string;
     open: (dir: string) => void;
@@ -135,18 +135,26 @@ export async function listen(
       if (!work || !options?.pick) throw Error();
       const { action, id } = body;
       if (action === "remove") work.folders.remove(id);
-      else {
+      else if (action === "project" || action === "recent") {
+        const pick = options.pick;
+        const path =
+          action === "project" ? await pick("选择项目文件夹") : undefined;
+        if (action === "project" && !path) return {};
+        const result = await work.folders.openProject(
+          path ? { path } : { id },
+          async (cwd) => (await pick("信任此文件夹吗？", cwd)) === cwd,
+        );
+        if (result) notify();
+        return result ?? {};
+      } else {
+        if (action !== "parent" && action !== "relocate") throw Error();
         const path = await options.pick(
-          action === "parent"
-            ? "选择默认工作区位置"
-            : action === "relocate"
-              ? "选择原目录"
-              : "打开可信项目",
+          action === "parent" ? "选择默认工作区位置" : "选择原目录",
         );
         if (!path) return {};
         if (action === "relocate") work.relocate(id, path);
         else {
-          const result = work.folders.choose(path, action === "parent");
+          const result = work.folders.choose(path, true);
           notify();
           return result;
         }

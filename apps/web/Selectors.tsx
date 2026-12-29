@@ -1,4 +1,4 @@
-import { useId, useEffect, useRef, type ReactNode } from "react";
+import { useState, useId, useEffect, useRef, type ReactNode } from "react";
 import type { Connection, Preset } from "../../packages/protocol/index.js";
 import { Icon } from "./Icon.js";
 
@@ -9,6 +9,7 @@ function Picker({
   title,
   children,
   disabled,
+  onClose,
   onClick,
 }: {
   kind: "workspace" | "model";
@@ -16,6 +17,7 @@ function Picker({
   title: string;
   children?: ReactNode;
   disabled?: boolean;
+  onClose?: () => void;
   onClick?: () => void;
 }) {
   const id = useId(),
@@ -43,7 +45,12 @@ function Picker({
         <div
           id={id}
           popover="auto"
-          className="choices"
+          className={kind === "workspace" ? "choices projectMenu" : "choices"}
+          onToggle={(e) => {
+            if (e.newState === "open")
+              e.currentTarget.querySelector("input")?.focus();
+            else onClose?.();
+          }}
           aria-label={kind === "workspace" ? "工作区选项" : "模型选项"}
           onBeforeToggle={(e) => {
             if (e.newState !== "open") return;
@@ -81,7 +88,6 @@ export function Workspace({
   projects,
   home,
   open,
-  settings,
   busy,
 }: {
   cwd: string;
@@ -91,9 +97,12 @@ export function Workspace({
   projects: Folder[];
   home: (folder?: Folder) => void;
   open: () => void;
-  settings: () => void;
   busy: boolean;
 }) {
+  const [query, filter] = useState("");
+  const matches = projects.filter((f) =>
+    basename(f.cwd).toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
     <div className="workspaceBar">
       <Picker
@@ -103,13 +112,14 @@ export function Workspace({
           unavailable
             ? "工作区不可用"
             : independent
-              ? "独立工作区"
+              ? bound
+                ? "不在项目中工作"
+                : "选择项目"
               : basename(cwd)
         }
         title={cwd}
+        onClose={() => filter("")}
       >
-        <p>当前工作目录</p>
-        <div className="fullPath">{cwd}</div>
         {bound ? (
           <button disabled={unavailable} onClick={open}>
             <Icon name="folder" />
@@ -117,41 +127,44 @@ export function Workspace({
           </button>
         ) : (
           <>
-            <hr />
-            <button onClick={() => home()} aria-pressed={independent}>
-              <Icon name="folder" />
-              <span>
-                独立工作区<small>首次添加文本材料或发送时创建独立文件夹</small>
-              </span>
-              {independent && <Icon name="check" />}
-            </button>
+            <label className="projectFilter">
+              <Icon name="search" />
+              <input
+                type="search"
+                aria-label="搜索项目"
+                placeholder="搜索项目"
+                value={query}
+                onChange={(e) => filter(e.target.value)}
+              />
+            </label>
+            <div className="projectList">
+              {matches.map((f) => (
+                <button
+                  key={f.id}
+                  title={f.cwd}
+                  aria-pressed={!independent && cwd === f.cwd}
+                  onClick={() => home(f)}
+                >
+                  <Icon name="folder" />
+                  <span>{basename(f.cwd)}</span>
+                  {!independent && cwd === f.cwd && <Icon name="check" />}
+                </button>
+              ))}
+              {!matches.length && (
+                <p>{projects.length ? "没有匹配的项目" : "暂无项目"}</p>
+              )}
+            </div>
             <button onClick={open}>
               <Icon name="plus" />
-              打开项目…
+              新建项目
             </button>
-            {projects.length > 0 && <p>最近项目</p>}
-            {projects.map((f) => (
-              <button
-                key={f.id}
-                title={f.cwd}
-                aria-pressed={cwd === f.cwd}
-                onClick={() => home(f)}
-              >
-                <Icon name="folder" />
-                <span>
-                  {basename(f.cwd)}
-                  <small>{f.cwd}</small>
-                </span>
-                {cwd === f.cwd && <Icon name="check" />}
-              </button>
-            ))}
+            <button onClick={() => home()} aria-pressed={independent}>
+              <Icon name="close" />
+              <span>不在项目中工作</span>
+              {independent && <Icon name="check" />}
+            </button>
           </>
         )}
-        <hr />
-        <button onClick={settings}>
-          <Icon name="settings" />
-          工作区设置
-        </button>
       </Picker>
     </div>
   );

@@ -1,6 +1,9 @@
+import { defaultFolder } from "../default-folder.js";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
+  opendirSync,
+  unlinkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -39,11 +42,12 @@ export function verify(item: Binding) {
   } catch {}
   throw new Notice("原目录不可用或已被替换，请重新定位原目录。");
 }
-type Folder = Binding & { id: string };
+type Folder = Binding & { id: string; trusted?: boolean };
 type Preferences = {
   theme?: "light" | "dark";
   parent?: Folder;
   recent: Folder[];
+  defaults?: Folder[];
 };
 export class Folders {
   private path: string;
@@ -61,7 +65,11 @@ export class Folders {
         if (
           !Array.isArray(v.recent) ||
           (v.theme !== undefined && !["light", "dark"].includes(v.theme)) ||
-          ![...v.recent, ...(v.parent === undefined ? [] : [v.parent])].every(
+          ![
+            ...v.recent,
+            ...(v.defaults ?? []),
+            ...(v.parent === undefined ? [] : [v.parent]),
+          ].every(
             (f) =>
               f &&
               typeof f.id === "string" &&
@@ -113,14 +121,60 @@ export class Folders {
       );
     return { id: randomUUID(), cwd, identity: identity(cwd) };
   }
+  async openProject(
+    source: { path: string } | { id: string },
+    confirm: (cwd: string) => Promise<boolean>,
+  ) {
+    const recent = this.prefs.recent;
+    const previous =
+      "id" in source ? recent.find((f) => f.id === source.id) : undefined;
+    if ("id" in source && !previous)
+      throw new Notice("项目入口已移除，请重新选择。");
+    let folder: Folder;
+    try {
+      folder = this.bind("path" in source ? source.path : verify(previous!));
+    } catch (e) {
+      if (e instanceof Notice) throw e;
+      throw new Notice("无法访问项目文件夹，请检查目录位置和系统访问权限。");
+    }
+    const same = recent.find((f) => f.cwd === folder.cwd);
+    if (same && same.identity !== folder.identity)
+      throw new Notice("同名目录已变化，请先移除旧快捷入口。");
+    if (same?.trusted !== true && !(await confirm(folder.cwd))) return;
+    if (same && !this.prefs.recent.includes(same))
+      throw new Notice("项目入口已变化，请重新选择。");
+    verify(folder);
+    const probe = join(folder.cwd, ".luban-check-" + randomUUID());
+    try {
+      opendirSync(folder.cwd).closeSync();
+      writeFileSync(probe, "", { flag: "wx", mode: 0o600 });
+    } catch {
+      throw new Notice(
+        "无法读写项目文件夹。请检查文件夹的读写权限和系统隐私设置，或选择其他文件夹。",
+      );
+    }
+    try {
+      unlinkSync(probe);
+    } catch {
+      throw new Notice("无法删除权限检查文件，请检查删除权限并清理 " + probe);
+    }
+    verify(folder);
+    if (same?.trusted === true) return { id: same.id, cwd: same.cwd };
+    return this.register({ ...folder, trusted: true }, false);
+  }
   choose(path: string, parent = false) {
-    const folder = this.bind(path);
+    return this.register(this.bind(path), parent);
+  }
+  private register(folder: Folder, parent: boolean) {
     if (parent) this.save({ ...this.prefs, parent: folder });
     else {
       const same = this.prefs.recent.find((r) => r.cwd === folder.cwd);
       if (same && same.identity !== folder.identity)
         throw new Notice("同名目录已变化，请先移除旧快捷入口。");
-      if (same) folder.id = same.id;
+      if (same) {
+        folder.id = same.id;
+        folder.trusted ??= same.trusted;
+      }
       this.save({
         ...this.prefs,
         recent: [
@@ -154,21 +208,18 @@ export class Folders {
     if (expected && expected !== this.parent)
       throw new Notice("默认位置已变化，请核对后再试。");
     if (this.prefs.parent) verify(this.prefs.parent);
-    if (
-      preview !== undefined &&
-      (typeof preview !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(preview))
-    )
+    if (preview !== undefined && preview !== defaultFolder)
       throw new Notice("请刷新后重新确认工作目录。");
     mkdirSync(this.parent, { recursive: true });
     if (lstatSync(this.parent).isSymbolicLink())
       throw new Notice("工作区父目录不能为链接");
-    const sub = join(
-      this.parent,
-      preview ??
-        new Date().toISOString().slice(0, 10) + "-" + randomUUID().slice(0, 8),
-    );
-    mkdirSync(sub);
-    return realpathSync(sub);
+    const sub = join(realpathSync(this.parent), defaultFolder);
+    const defaults = this.prefs.defaults ?? [];
+    const saved = defaults.find((item) => item.cwd === sub);
+    if (saved) return verify(saved);
+    if (!existsSync(sub)) mkdirSync(sub);
+    const folder = { id: randomUUID(), cwd: sub, identity: identity(sub) };
+    this.save({ ...this.prefs, defaults: [...defaults, folder] });
+    return sub;
   }
 }

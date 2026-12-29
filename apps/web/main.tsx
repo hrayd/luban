@@ -1,3 +1,4 @@
+import { defaultFolder as preview } from "../default-folder.js";
 import { connect, request, subscribe } from "./client.js";
 import { basename, Workspace, ModelPicker } from "./Selectors.js";
 import { Icon } from "./Icon.js";
@@ -37,15 +38,7 @@ function select(id: string) {
   set({ error: "" });
   void refresh();
 }
-function newFolder() {
-  return (
-    new Date().toISOString().slice(0, 10) +
-    "-" +
-    crypto.randomUUID().slice(0, 8)
-  );
-}
 function Desk() {
-  const [preview, plan] = useState(newFolder);
   const { state, error, offline } = useDesk();
   const [settings, show] = useState<boolean | "add">(false),
     [drafts, change] = useState<Record<string, string>>({}),
@@ -126,6 +119,10 @@ function Desk() {
     show(false);
     select("");
   }
+  function openRecent(folder?: { id: string }) {
+    if (folder) void act("folder", { action: "recent", id: folder.id });
+    else home();
+  }
   const folder = project ?? prepared;
   const cwd =
     v?.cwd ??
@@ -133,14 +130,15 @@ function Desk() {
     state.parent + (state.parent.includes("\\") ? "\\" : "/") + preview;
   const independent = v
     ? !state.projects.some((f) => f.cwd === cwd) &&
-      /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd))
+      (basename(cwd) === preview ||
+        /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd)))
     : !project;
   const firstUse = !state.history.some((h) => h.cwd === cwd);
   const newTarget =
     selected &&
     !state.history.some((h) => h.cwd === cwd && h.connectionId === selected.id);
   const composing = !!draft.trim() || !!picture;
-  const showTrust = !v && firstUse && (!!project || composing || !!prepared);
+  const showTrust = !v && firstUse && !project && (composing || !!prepared);
   const showDestination = selected && (switching || (newTarget && composing));
 
   async function add(file: File) {
@@ -197,7 +195,6 @@ function Desk() {
   function clearSent() {
     if (!v && !project) {
       prepare(undefined);
-      plan(newFolder());
     }
     type("");
     attach((old) => ({ ...old, [draftKey]: undefined }));
@@ -241,7 +238,9 @@ function Desk() {
         result.id &&
         (url === "blank" ||
           (url === "folder" &&
-            (data as { action: string }).action === "project"))
+            ["project", "recent"].includes(
+              (data as { action: string }).action,
+            )))
       ) {
         if (url === "blank") target((old) => ({ ...old, [result.id]: c.id! }));
         home(result);
@@ -291,7 +290,11 @@ function Desk() {
             <summary>最近项目</summary>
             {state.projects.map((f) => (
               <div className="recent" key={f.id}>
-                <button title={f.cwd} onClick={() => home(f)}>
+                <button
+                  title={f.cwd}
+                  disabled={busy}
+                  onClick={() => openRecent(f)}
+                >
                   {f.cwd.split(/[\\/]/).at(-1)}
                 </button>
                 <button
@@ -430,7 +433,7 @@ function Desk() {
               >
                 更改
               </button>
-              <p>仅影响之后创建的独立工作区。</p>
+              <p>不在项目中工作时，新对话共用此位置下的「默认项目」文件夹。</p>
               <details>
                 <summary>命令行入口</summary>
                 <p>
@@ -621,11 +624,10 @@ function Desk() {
                 bound={!!v}
                 unavailable={v?.unavailable}
                 projects={state.projects}
-                home={home}
+                home={openRecent}
                 open={() =>
                   v ? act("open") : act("folder", { action: "project" })
                 }
-                settings={() => settingsPage()}
                 busy={busy}
               />
               <div className="composer">

@@ -1,11 +1,21 @@
-import { test, expect, _electron } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { test, expect, _electron, type Page, type ElectronApplication } from "@playwright/test";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
-test("desktop", async () => {
+test.use({ channel: "chrome", headless: true });
+
+async function browserTicket(app: ElectronApplication) {
+  await app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
+  );
+  await expect.poll(() => app.evaluate(() => global.browserTicket)).toBeTruthy();
+  return app.evaluate(() => global.browserTicket);
+}
+
+test("desktop", { tag: "@foreground" }, async () => {
   const executablePath =
     process.env.LUBAN_EXE || createRequire(import.meta.url)("electron");
   const args = [
@@ -17,6 +27,7 @@ test("desktop", async () => {
   try {
     const page = await app.firstWindow();
     await expect(page.locator("h1")).toBeVisible();
+    expect(await (await app.browserWindow(page)).evaluate(win => win.isVisible())).toBe(true);
     url = page.url();
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect(await page.evaluate(() => typeof process)).toBe("undefined");
@@ -28,20 +39,18 @@ test("desktop", async () => {
     await promisify(execFile)(executablePath, args, { timeout: 6000 });
     const reopened = await next;
     await expect(reopened.locator("h1")).toBeVisible();
+    expect(await (await app.browserWindow(reopened)).evaluate(win => win.isVisible())).toBe(true);
     expect(reopened.url()).toBe(url);
   } finally {
     await app.close();
   }
   await expect(fetch(url)).rejects.toThrow();
 });
-import { chromium } from "@playwright/test";
-import { readFileSync } from "node:fs";
-test("desktop and browser share one Pi run", async () => {
+test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
   });
-  const browser = await chromium.launch({ channel: "chrome" });
   try {
     const desktop = await app.firstWindow();
 
@@ -73,14 +82,7 @@ test("desktop and browser share one Pi run", async () => {
     await expect.poll(() => app.evaluate(() => global.opened)).toBeTruthy();
     const cwd = await app.evaluate(() => global.opened);
     expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
-    await app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
-    );
-    await expect
-      .poll(() => app.evaluate(() => global.browserTicket))
-      .toBeTruthy();
-    const ticket = await app.evaluate(() => global.browserTicket);
-    const web = await browser.newPage();
+    const ticket = await browserTicket(app);
     await web.goto(ticket);
     await web.getByRole("button", { name: "整理会议" }).click();
     await expect(web.locator("button.workspace")).toHaveAttribute("title", cwd);
@@ -131,14 +133,17 @@ test("desktop and browser share one Pi run", async () => {
     await expect(web.locator("nav button")).toHaveCount(0);
     expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
     const replay = await browser.newPage();
-    await replay.goto(ticket);
-    await expect(replay.getByText(/连接失效/)).toBeVisible();
+    try {
+      await replay.goto(ticket);
+      await expect(replay.getByText(/连接失效/)).toBeVisible();
+    } finally {
+      await replay.close();
+    }
   } finally {
-    await browser.close();
     await app.close();
   }
 });
-test("packaged SDK resolves bundled binaries", async () => {
+test("packaged SDK resolves bundled binaries", { tag: "@foreground" }, async () => {
   test.skip(!process.env.LUBAN_EXE);
   const root = mkdtempSync(join(tmpdir(), "Luban 验收-"));
   const app = await _electron.launch({
@@ -189,7 +194,7 @@ test("packaged SDK resolves bundled binaries", async () => {
     await app.close();
   }
 });
-test("packaged controlled restart and edit", async () => {
+test("packaged controlled restart and edit", { tag: "@foreground" }, async () => {
   test.skip(!process.env.LUBAN_EXE);
   const dir = mkdtempSync(join(tmpdir(), "Luban restart-"));
   const run = async () => {
@@ -237,52 +242,66 @@ test("packaged controlled restart and edit", async () => {
   });
   expect(readFileSync(path, "utf8")).toMatch(/道具 待确认$/);
 });
-test("both entrances use desktop picker without creating a default folder", async () => {
+test("both entrances use desktop picker without creating a default folder", async ({ page: web }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
   });
-  const browser = await chromium.launch({ channel: "chrome" });
   try {
     const desktop = await app.firstWindow();
-    await app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
-    );
-    await expect
-      .poll(() => app.evaluate(() => global.browserTicket))
-      .toBeTruthy();
-    const web = await browser.newPage();
-    await web.goto(await app.evaluate(() => global.browserTicket));
+    await web.goto(await browserTicket(app));
     for (const page of [desktop, web]) {
       const project = mkdtempSync(join(tmpdir(), "harbor-"));
       await app.evaluate((_, p) => (global.pick = p), project);
+      await app.evaluate(() => (global.trustChoice = 1));
+      await page.locator("button.workspace").click();
+      await page.getByRole("button", { name: "新建项目" }).click();
+      await expect
+        .poll(() => app.evaluate(() => global.trustDetail))
+        .toContain(project.split("/").at(-1)!);
+      await expect(page.locator("button.workspace")).toBeEnabled();
+      await expect(page.locator("aside")).not.toContainText(
+        project.split("/").at(-1)!,
+      );
+      await app.evaluate(() => (global.trustChoice = 0));
       await page.locator("aside").getByText("打开项目").click();
       await expect(page.locator("footer")).toContainText(
         project.split("/").at(-1)!,
       );
+      const count = await app.evaluate(() => global.trustPrompts);
+      await page
+        .locator(".recent button")
+        .filter({ hasText: project.split("/").at(-1)! })
+        .click();
+      await expect(page.locator("button.workspace")).toBeEnabled();
+      expect(await app.evaluate(() => global.trustPrompts)).toBe(count);
       await page.locator("textarea").fill("虚构草稿");
       await page.getByRole("button", { name: "连接模型" }).click();
       await page.getByRole("button", { name: "返回", exact: true }).click();
       await expect(page.locator("textarea")).toHaveValue("虚构草稿");
       await page.locator("button.workspace").click();
-      await page.getByRole("button", { name: /独立工作区/ }).click();
+      const search = page.getByRole("searchbox", { name: "搜索项目" });
+      await expect(search).toBeFocused();
+      await search.fill("no-such-project");
+      await expect(page.locator(".projectList")).toHaveText("没有匹配的项目");
+      await search.fill(project.split("/").at(-1)!.toUpperCase());
+      await expect(page.locator(".projectList button")).toHaveCount(1);
+      await page.getByRole("button", { name: "不在项目中工作" }).click();
       await expect(page.locator("textarea")).toHaveValue("");
     }
     expect(
       (await import("node:fs")).existsSync(join(dir, "Luban 工作区")),
     ).toBe(false);
   } finally {
-    await browser.close();
     await app.close();
   }
 });
-test("busy project draft survives while another window awaits review", async () => {
+test("busy project draft survives while another window awaits review", async ({ page: web }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-")),
     project = mkdtempSync(join(tmpdir(), "harbor-"));
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
   });
-  const browser = await chromium.launch({ channel: "chrome" });
   try {
     const desktop = await app.firstWindow();
     await app.evaluate((_, p) => (global.pick = p), project);
@@ -296,14 +315,7 @@ test("busy project draft survives while another window awaits review", async () 
     await desktop.locator("textarea").fill("继续");
     await desktop.getByRole("button", { name: "发送" }).click();
     await expect(desktop.getByText("允许一次")).toBeVisible();
-    await app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
-    );
-    await expect
-      .poll(() => app.evaluate(() => global.browserTicket))
-      .toBeTruthy();
-    const web = await browser.newPage();
-    await web.goto(await app.evaluate(() => global.browserTicket));
+    await web.goto(await browserTicket(app));
     await web.locator(".recent button").first().click();
     await web.locator("textarea").fill("保留这一项");
     await web.getByRole("button", { name: "发送" }).click();
@@ -315,16 +327,14 @@ test("busy project draft survives while another window awaits review", async () 
     await web.locator(".recent button").first().click();
     await expect(web.locator("textarea")).toHaveValue("保留这一项");
   } finally {
-    await browser.close();
     await app.close();
   }
 });
-test("lost receipt, SSE recovery, window close and Host crash never replay", async () => {
+test("lost receipt, SSE recovery, window close and Host crash never replay", async ({ page: web }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
   });
-  const browser = await chromium.launch({ channel: "chrome" });
   try {
     const desktop = await app.firstWindow();
     await desktop.getByText("连接模型").click();
@@ -333,13 +343,6 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     await expect(
       desktop.locator('button.model[title*="已验证 · 仅本次"]'),
     ).toBeVisible();
-    await app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
-    );
-    await expect
-      .poll(() => app.evaluate(() => global.browserTicket))
-      .toBeTruthy();
-    const web = await browser.newPage();
     let count = 0,
       events = 0;
     web.on("request", (r) => {
@@ -347,7 +350,7 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
       if (r.url().endsWith("/api/events")) events++;
     });
     await web.route("**/api/events", (r) => r.abort(), { times: 1 });
-    await web.goto(await app.evaluate(() => global.browserTicket));
+    await web.goto(await browserTicket(app));
     await expect.poll(() => events).toBeGreaterThan(1);
     await web.route(
       "**/api/send",
@@ -421,7 +424,6 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     await expect(web.getByText(/连接中断/)).toBeVisible();
     expect(count).toBe(2);
   } finally {
-    await browser.close();
     await app.close();
   }
 });
@@ -505,13 +507,24 @@ test("selected and pasted screenshots stay local for a text model", async () => 
     await app.close();
   }
 });
-test("switching connections preserves drafts and history, including after removal", async () => {
+test("switching connections preserves drafts and history, including after removal", async ({ page }) => {
+  await checkConnections(page);
+});
+test("desktop native connection removal confirmation", { tag: "@foreground" }, async () => {
+  await checkConnections();
+});
+
+async function checkConnections(web?: Page) {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
-    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir, ...(web ? [] : ["--luban-visible-test"])],
   });
   try {
-    const page = await app.firstWindow();
+    const desktop = await app.firstWindow();
+    // Electron's native confirm needs a visible parent. Exercise the same
+    // confirmation in headless Chrome during routine regression.
+    if (web) await web.goto(await browserTicket(app));
+    const page = web ?? desktop;
     const settings = page.getByRole("button", { name: "设置", exact: true });
     const draft = page.locator("textarea");
     async function add(token: string) {
@@ -548,28 +561,23 @@ test("switching connections preserves drafts and history, including after remova
   } finally {
     await app.close();
   }
-});
-test("new session selectors and responsive layout in both themes", async ({}, testInfo) => {
+}
+test("new session selectors and responsive layout in both themes", async ({ page: web }, testInfo) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-layout-"));
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
   });
-  const browser = await chromium.launch({ channel: "chrome" });
   try {
     const desk = await app.firstWindow();
     await expect(desk.locator(".intro")).toBeVisible();
     await expect(desk.getByRole("button", { name: "连接模型" })).toHaveCount(1);
     await expect(desk.getByRole("button", { name: "发送" })).toBeDisabled();
     await desk.screenshot({ path: testInfo.outputPath("first.png") });
-    await app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
-    );
-    await expect
-      .poll(() => app.evaluate(() => global.browserTicket))
-      .toBeTruthy();
-    const web = await browser.newPage();
     const name = "虚构云桥综合办公自动化项目".repeat(5);
     const long = "云桥演练模型".repeat(10);
+    await web.route("**/api/folder", (route) =>
+      route.fulfill({ json: { id: "sample", cwd: "/fiction/" + name } }),
+    );
     await web.route("**/api/state*", async (route) => {
       const response = await route.fetch(),
         s = await response.json();
@@ -586,13 +594,29 @@ test("new session selectors and responsive layout in both themes", async ({}, te
         persistent: true,
         choices: [first, { ...first, id: "demo2", provider: "短模型" }],
       };
-      s.projects = [{ id: "sample", cwd: "/fiction/" + name }];
+      s.projects = [
+        { id: "sample", cwd: "/fiction/" + name },
+        ...Array.from({ length: 30 }, (_, i) => ({
+          id: String(i),
+          cwd: "/fiction/demo-" + i,
+        })),
+      ];
       await route.fulfill({ response, json: s });
     });
-    await web.goto(await app.evaluate(() => global.browserTicket));
+    await web.goto(await browserTicket(app));
     const workspace = web.locator("button.workspace"),
       model = web.locator("button.model");
     await workspace.click();
+    const list = web.locator(".projectList");
+    expect(
+      await list.evaluate(
+        (el) => el.scrollHeight > el.clientHeight && el.clientHeight > 0,
+      ),
+    ).toBe(true);
+    await list.locator("button").last().scrollIntoViewIfNeeded();
+    await expect(
+      web.getByRole("button", { name: "新建项目" }),
+    ).toBeInViewport();
     await web
       .locator(".choices:popover-open button")
       .filter({ hasText: name })
@@ -649,7 +673,6 @@ test("new session selectors and responsive layout in both themes", async ({}, te
     await expect(model).toHaveText("短模型");
     await expect(web.locator(".choices:popover-open")).toHaveCount(0);
   } finally {
-    await browser.close();
     await app.close();
   }
 });

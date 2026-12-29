@@ -518,8 +518,7 @@ fieldset input[type="search"] {
   min-width: 0;
 }
 .choices small,
-.choices p,
-.fullPath {
+.choices p {
   display: block;
   color: var(--muted);
   font-size: 12px;
@@ -528,10 +527,43 @@ fieldset input[type="search"] {
 .choices p {
   padding: 6px 10px 3px;
 }
-.fullPath {
+.projectMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+  width: min(268px, 100vw - 24px);
+}
+.projectMenu button {
+  flex: none;
+  padding: 5px 9px;
+  text-align: left;
+}
+.projectFilter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  color: var(--muted);
+}
+.projectFilter input {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
   color: var(--ink);
-  padding: 0 10px 6px;
-  overflow-wrap: anywhere;
+  border: none;
+  background: transparent;
+  outline: none;
+}
+.projectList {
+  max-height: 236px;
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+  margin: 4px 0;
+  padding: 4px 0;
+}
+.projectList span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .choices hr {
   border-color: var(--line);

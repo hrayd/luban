@@ -30,11 +30,11 @@ port.on("message", async ({ data }) => {
       cli: data.cli,
       parent: data.parent,
       activity: (running) => port.postMessage({ type: "activity", running }),
-      pick: (title) =>
+      pick: (title, trustPath) =>
         new Promise((resolve) => {
           const id = ++next;
           choices.set(id, resolve);
-          port.postMessage({ type: "pick", title, id });
+          port.postMessage({ type: "pick", title, trustPath, id });
         }),
       open: (dir) => port.postMessage({ type: "open", dir }),
     });

@@ -161,7 +161,9 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
     undefined,
     { connectionId: "original" },
   );
-  const b = w.start("beta", link.credential(), undefined, model, undefined, {
+  expect(() => w.start("busy", link.credential())).toThrow("目录正被");
+  const project = w.folders.choose(mkdtempSync(join(tmpdir(), "luban-beta-")));
+  const b = w.start("beta", link.credential(), undefined, model, project.id, {
     connectionId: selected,
   });
   await vi.waitFor(

@@ -60,7 +60,7 @@ test("Pi writes, streams, restores and stops", async () => {
   );
   const other = restored.start("新任务", "fake-key");
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4));
-  expect(restored.view(other).cwd).not.toBe(view.cwd);
+  expect(restored.view(other).cwd).toBe(view.cwd);
   expect(restored.view(other).messages).toHaveLength(1);
   await restored.stop(other);
   expect(restored.view(other).running).toBe(false);
