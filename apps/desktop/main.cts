@@ -91,11 +91,13 @@ async function boot() {
   proc.postMessage({
     type: "init",
     data: app.getPath("userData"),
-    cli: path.join(
-      process.resourcesPath,
-      "cli",
-      process.platform === "win32" ? "luban.cmd" : "luban",
-    ),
+    cli: app.isPackaged
+      ? path.join(
+          process.resourcesPath,
+          "cli",
+          process.platform === "win32" ? "luban.cmd" : "luban",
+        )
+      : undefined,
     parent: path.join(app.getPath("documents"), "Luban 工作区"),
     key:
       storage.read() ||

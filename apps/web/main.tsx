@@ -99,6 +99,15 @@ function Desk() {
       (!v ? info.id : undefined),
     selected = info.choices.find((m) => m.id === chosen),
     c = { ...info, ...selected, configured: !!selected },
+    sameName =
+      selected &&
+      info.choices.some(
+        (other) =>
+          other.id !== selected.id &&
+          other.provider === selected.provider &&
+          other.model === selected.model &&
+          other.host === selected.host,
+      ),
     switching = v && v.connectionId !== selected?.id && !!selected,
     p = v?.pending;
   function home(folder?: { id: string; cwd: string }) {
@@ -184,6 +193,12 @@ function Desk() {
         (data as { action: string }).action === "delete"
       ) {
         type("");
+        attach((old) => ({ ...old, [draftKey]: undefined }));
+        remember((old) => {
+          const next = { ...old };
+          delete next[draftKey];
+          return next;
+        });
         home();
       } else if (url === "enable-cli") {
         set({ error: "入口已创建于 " + result.path + "，未更改 PATH。" });
@@ -675,14 +690,14 @@ function Desk() {
                         " · 待创建"}
                   </span>
                   <button onClick={() => show(true)}>
-                    {!selected && v
+                    {!selected && (v || chosen)
                       ? "重选连接"
                       : c.provider +
                         " · " +
                         c.model +
                         " · " +
                         c.host +
-                        (selected ? " · " + selected.id?.slice(0, 8) : "")}{" "}
+                        (sameName ? " · " + selected.id?.slice(0, 8) : "")}{" "}
                     ⌄
                   </button>
                   {v?.running &&

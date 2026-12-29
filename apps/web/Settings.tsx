@@ -88,7 +88,9 @@ export function Settings({
           </b>
           <p>
             文本已验证 · {c.id === info.id ? "默认" : "已配置"} ·{" "}
-            {c.id?.slice(0, 8)}
+            {c.id?.slice(0, 8)} · 工具
+            {c.tools === false ? "不支持" : c.tools ? "支持" : "待验证"} · 图片
+            {c.vision === false ? "不支持" : c.vision ? "支持" : "待验证"}
           </p>
           <button
             type="button"

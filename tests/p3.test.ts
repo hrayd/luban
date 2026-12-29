@@ -382,3 +382,31 @@ test("only packaged and trusted user skills, collisions and broken skills do not
   expect(requests[1]).not.toContain("demo-marker");
   expect(requests[1]).toContain("weekly-report");
 });
+test("Pi automatically compacts a full context, and the following turn can use the summary", async () => {
+  const w = setup(),
+    requests: string[] = [];
+  vi.stubGlobal("fetch", async (_, opts) => {
+    requests.push(opts.body);
+    if (requests.length !== 2)
+      return answer(requests.length === 1 ? "early" : "auto-summary");
+    return new Response(
+      (await answer("threshold").text()).replaceAll(
+        '"created":1',
+        '"created":1,"usage":{"prompt_tokens":' +
+          (model.contextWindow - 200) +
+          ',"completion_tokens":20,"total_tokens":' +
+          (model.contextWindow - 180) +
+          "}",
+      ),
+    );
+  });
+  const id = w.start("early", "demo");
+  await done(w, id);
+  w.start("y".repeat(100000), "demo", id);
+  const v = await done(w, id);
+  expect(v.messages[0].text).toBe("early");
+  expect(requests.length).toBeGreaterThan(2);
+  w.start("resume", "demo", id);
+  await done(w, id);
+  expect(requests.at(-1)?.includes("auto-summary")).toBe(true);
+});

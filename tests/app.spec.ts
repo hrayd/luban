@@ -260,7 +260,7 @@ test("both entrances use desktop picker without creating a default folder", asyn
       );
       await page.locator("textarea").fill("虚构草稿");
       await page.getByRole("button", { name: "先连接模型" }).click();
-      await page.getByText("返回").click();
+      await page.getByRole("button", { name: "返回", exact: true }).click();
       await expect(page.locator("textarea")).toHaveValue("虚构草稿");
       await page.getByText("直接开始").click();
       await expect(page.locator("textarea")).toHaveValue("");
@@ -496,6 +496,50 @@ test("selected and pasted screenshots stay local for a text model", async () => 
     await expect(page.locator("textarea")).toHaveValue("描述截图");
     await page.getByText("移除图片").click();
     await expect(send).toBeEnabled();
+  } finally {
+    await app.close();
+  }
+});
+test("switching connections preserves drafts and history, including after removal", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const page = await app.firstWindow();
+    const settings = page.getByRole("button", { name: "设置", exact: true });
+    const draft = page.locator("textarea");
+    async function add(token: string) {
+      await settings.click();
+      await page.getByLabel("API Key").fill(token);
+      await page.getByText("测试并保存").click();
+      await expect(draft).toBeVisible();
+    }
+    await add("first-fiction");
+    await draft.fill("写入纪要");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText("纪要已生成")).toBeVisible();
+    await draft.fill("保留的要求");
+    await add("second-fiction");
+    await expect(page.getByText(/发送会将历史/)).toBeVisible();
+    await page.getByText("取消切换").click();
+    await expect(draft).toHaveValue("保留的要求");
+    await settings.click();
+    await page.getByText("设为默认").click();
+    await expect(draft).toBeVisible();
+    await settings.click();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("清除连接").first().click();
+    await expect(page.getByText(/重选连接/)).toBeVisible();
+    await expect(page.getByText("纪要已生成")).toBeVisible();
+    await settings.click();
+    await page.getByText("本次使用").click();
+    await expect(page.getByText(/发送会将历史/)).toBeVisible();
+    await expect(draft).toHaveValue("保留的要求");
+    await page.getByText("新建空白会话").click();
+    await expect(page.getByText("今天想完成什么？")).toBeVisible();
+    await expect(draft).toHaveValue("");
+    await expect(page.locator("nav button")).toHaveCount(1);
   } finally {
     await app.close();
   }
