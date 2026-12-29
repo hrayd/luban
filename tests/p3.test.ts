@@ -1,0 +1,247 @@
+import { afterEach, test, expect, vi } from "vitest";
+import { Link, model } from "../apps/host/connection.js";
+import { Work } from "../apps/host/work.js";
+import { answer } from "./fixtures/response.mjs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtempSync } from "node:fs";
+afterEach(() => vi.unstubAllGlobals());
+function setup() {
+  const data = mkdtempSync(join(tmpdir(), "luban-demo-"));
+  return new Work(data, join(data, "fiction"), () => {});
+}
+const done = async (w: Work, id: string) => {
+  await vi.waitFor(() => expect(w.view(id).running).toBe(false), {
+    timeout: 5000,
+  });
+  expect(w.view(id).error).toBeUndefined();
+  return w.view(id);
+};
+const baseUrl = "https://fiction.invalid/v1";
+function events(...events: object[]) {
+  return new Response(
+    events
+      .map(
+        (event) =>
+          (event.type ? "event: " + event.type + "\n" : "") +
+          "data: " +
+          JSON.stringify(event) +
+          "\n\n",
+      )
+      .join(""),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+test("Pi serializes the four custom protocols with literal credentials", async () => {
+  const link = new Link("", async () => true);
+  for (const [api, path] of [
+    ["openai-completions", "chat/completions"],
+    ["openai-responses", "responses"],
+    ["anthropic-messages", "messages"],
+    ["google-generative-ai", "streamgeneratecontent"],
+  ]) {
+    const mock = vi.fn(async () => {
+      if (api === "openai-completions") return answer("OK");
+      if (api === "google-generative-ai")
+        return events({
+          candidates: [
+            {
+              content: { role: "model", parts: [{ text: "OK" }] },
+              finishReason: "STOP",
+            },
+          ],
+        });
+      if (api === "anthropic-messages")
+        return events(
+          {
+            type: "message_start",
+            message: { id: "1", usage: { input_tokens: 1, output_tokens: 0 } },
+          },
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" },
+          },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "OK" },
+          },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 1 },
+          },
+          { type: "message_stop" },
+        );
+      const item = {
+        type: "message",
+        role: "assistant",
+        id: "msg_1",
+        content: [{ type: "output_text", text: "OK", annotations: [] }],
+      };
+      return events(
+        { type: "response.output_item.added", item: { ...item, content: [] } },
+        {
+          type: "response.content_part.added",
+          part: { type: "output_text", text: "" },
+        },
+        { type: "response.output_text.delta", delta: "OK" },
+        { type: "response.output_item.done", item },
+        {
+          type: "response.completed",
+          response: { id: "r1", status: "completed", output: [item] },
+        },
+      );
+    });
+    vi.stubGlobal("fetch", mock);
+    const result = await link.test("fake-secret", "demo", {
+      name: "演练",
+      api,
+      baseUrl: api.startsWith("anthropic")
+        ? "https://fiction.invalid"
+        : baseUrl,
+    });
+    expect(result, api).toBe("");
+    const [url, options] = mock.mock.calls[0];
+    expect(String(url).toLowerCase()).toContain(
+      baseUrl + "/" + (api.startsWith("google") ? "models/demo:" : "") + path,
+    );
+    expect(JSON.stringify([...new Headers(options.headers)])).toContain(
+      "fake-secret",
+    );
+    expect(JSON.stringify(link.status())).not.toContain("fake-secret");
+  }
+  expect(link.status().choices).toHaveLength(4);
+});
+test("reject bad addresses and failed tests without replacing a working credential", async () => {
+  const link = new Link("original", async () => true);
+  const mock = vi.fn(async () => new Response("Rate limit", { status: 429 }));
+  vi.stubGlobal("fetch", mock);
+  for (const baseUrl of [
+    "http://example.invalid",
+    "https://a:b@example.invalid",
+    "not-a-url",
+    "https://example.invalid/?key=a",
+  ])
+    expect(
+      await link.test("fake", "demo", {
+        api: "openai-completions",
+        name: "演练",
+        baseUrl,
+      }),
+    ).toContain("地址");
+  expect(mock).not.toHaveBeenCalled();
+  expect(await link.test("fake")).toContain("请求过多");
+  expect(link.credential()).toBe("original");
+});
+test("two concurrent runs on one provider, selective clear and explicit switch", async () => {
+  const w = setup(),
+    link = new Link("first", async () => true);
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (opts.body.includes("Reply OK")) return answer("OK");
+    const key = new Headers(opts.headers).get("authorization");
+    requests.push(key + " " + body.messages.at(-1).content[0].text);
+    if (key === "Bearer first")
+      return new Promise((_, reject) =>
+        opts.signal.addEventListener("abort", () => reject(Error("aborted"))),
+      );
+    return answer("done");
+  });
+  await link.test("second");
+  const selected = link.status().id;
+  const a = w.start(
+    "alpha",
+    link.credential("original"),
+    undefined,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    "original",
+  );
+  const b = w.start(
+    "beta",
+    link.credential(),
+    undefined,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    selected,
+  );
+  await vi.waitFor(
+    () =>
+      expect(requests.sort()).toEqual([
+        "Bearer first alpha",
+        "Bearer second beta",
+      ]),
+    { timeout: 3000 },
+  );
+  await w.stopConnection("original");
+  await link.manage("original", true);
+  expect(link.credential("original")).toBe("");
+  expect(w.view(a).error).toContain("停止");
+  await done(w, b);
+  w.start(
+    "gamma",
+    link.credential(),
+    a,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    selected,
+  );
+  expect((await done(w, a)).connectionId).toBe(selected);
+  expect(requests.at(-1)).toBe("Bearer second gamma");
+});
+import { createServer } from "node:http";
+import { noRedirect } from "../apps/host/connection.js";
+test("loopback redirect never reaches another origin", async () => {
+  let leaked = false;
+  const sink = createServer((_, res) => {
+    leaked = true;
+    res.end();
+  });
+  const origin = (s) => "http://127.0.0.1:" + s.address().port;
+  const source = createServer((_, res) => {
+    res.writeHead(307, { location: origin(sink) });
+    res.end();
+  });
+  for (const s of [sink, source])
+    await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  try {
+    vi.stubGlobal("fetch", noRedirect(fetch));
+    const link = new Link("", async () => true);
+    expect(
+      await link.test("fiction", "demo", {
+        name: "test",
+        baseUrl: origin(source),
+        api: "openai-completions",
+      }),
+    ).toBeTruthy();
+    expect(leaked).toBe(false);
+  } finally {
+    source.close();
+    sink.close();
+  }
+});
+test("tool history cannot follow a text-only connection, original remains usable",async()=>{
+ const w=setup();
+ const mock=vi.fn().mockResolvedValueOnce(answer("",{path:"demo.md",content:"demo"})).mockImplementation(()=>answer("ok"));
+ vi.stubGlobal("fetch",mock);
+ const id=w.start("write","one",undefined,model,undefined,undefined,undefined,"a");
+ await done(w,id);
+ expect(()=>w.start("switch","two",id,model,undefined,undefined,undefined,"b",false)).toThrow("历史含工具");
+ expect(mock).toHaveBeenCalledTimes(2);
+ w.start("continue","one",id,model,undefined,undefined,undefined,"a");
+ await done(w,id);
+ expect(mock.mock.calls[2][1].body).toContain("demo.md");
+ const fresh=w.start("text","two",undefined,model,undefined,undefined,undefined,"b",false);
+ await done(w,fresh);
+ expect(JSON.parse(mock.mock.calls[3][1].body).tools?.length??0).toBe(0);
+});

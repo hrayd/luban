@@ -62,6 +62,7 @@ function Desk() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  const [targets, target] = useState<Record<string, string>>({});
   const draftKey = state?.view?.id ?? project?.id ?? "";
   const draft = drafts[draftKey] ?? "";
   function type(value: string) {
@@ -76,7 +77,14 @@ function Desk() {
     if (follow.current) end.current?.scrollIntoView({ block: "nearest" });
   }, [state?.view?.messages, settings]);
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
-  const { connection: c, view: v } = state,
+  const { connection: info, view: v } = state,
+    chosen =
+      (!v?.running && targets[draftKey]) ||
+      v?.connectionId ||
+      (!v ? info.id : undefined),
+    selected = info.choices.find((m) => m.id === chosen),
+    c = { ...info, ...selected, configured: !!selected },
+    switching = v && v.connectionId !== selected?.id && !!selected,
     p = v?.pending;
   function home(folder?: { id: string; cwd: string }) {
     choose(folder);
@@ -125,6 +133,7 @@ function Desk() {
       plan(newFolder());
     }
     type("");
+    target((old) => ({ ...old, [draftKey]: "" }));
   }
   async function act(url: string, data: object = {}) {
     wait(true);
@@ -144,10 +153,12 @@ function Desk() {
         clearSent();
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
-        url === "folder" &&
         result.id &&
-        (data as { action: string }).action === "project"
+        (url === "blank" ||
+          (url === "folder" &&
+            (data as { action: string }).action === "project"))
       ) {
+        if (url === "blank") target((old) => ({ ...old, [result.id]: c.id! }));
         home(result);
       } else await refresh();
     } catch (e) {
@@ -336,7 +347,9 @@ function Desk() {
               <p>仅影响之后直接开始的新会话。</p>
             </div>
             <Settings
-              info={c}
+              info={info}
+              running={!!v?.running}
+              select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
               close={() => {
                 show(false);
                 void refresh();
@@ -444,6 +457,22 @@ function Desk() {
                       : v.activity || "正在准备…"}
                 </span>
               )}
+              {switching && (
+                <p>
+                  发送会将历史、摘要和工具结果带入新服务。
+                  <button
+                    onClick={() =>
+                      target((old) => ({ ...old, [draftKey]: "" }))
+                    }
+                  >
+                    取消切换
+                  </button>
+                  <button onClick={() => act("blank")}>新建空白会话</button>
+                </p>
+              )}
+              {selected?.tools === false && (
+                <p>仅文本回答，不能执行工具或写入文件。可切换模型。</p>
+              )}
               <div className="composer">
                 <textarea
                   disabled={busy}
@@ -486,7 +515,15 @@ function Desk() {
                         " · 待创建"}
                   </span>
                   <button onClick={() => show(true)}>
-                    {c.provider} · {c.model} · {c.host} ⌄
+                    {!selected && v
+                      ? "重选连接"
+                      : c.provider +
+                        " · " +
+                        c.model +
+                        " · " +
+                        c.host +
+                        (selected ? " · " + selected.id?.slice(0, 8) : "")}{" "}
+                    ⌄
                   </button>
                   {v?.running ? (
                     <button
@@ -514,6 +551,8 @@ function Desk() {
                           ? act("send", {
                               text: draft,
                               model: c.model,
+                              connectionId: c.id,
+                              previous: v?.connectionId,
                               project: v ? undefined : folder?.id,
                               parent: state.parent,
                               preview,
@@ -527,7 +566,7 @@ function Desk() {
                 </div>
               </div>
               <p>
-                输入、相关对话、文件内容和命令输出可能发送到此服务，请遵守团队规定。
+                输入、相关对话、所选图片、文件内容、技能指令和命令输出可能发送到此服务，请遵守团队规定。
               </p>
             </footer>
           </>

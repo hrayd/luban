@@ -1,5 +1,7 @@
 export type Entry = {
   id: string;
+  connectionId?: string;
+  modelId?: string;
   cwd: string;
   status?: string;
   title: string;
@@ -26,7 +28,25 @@ export type View = Entry & {
   pending?: Pending;
   error?: string;
 };
-export type Preset = { provider: string; model: string; host: string };
+export type Config = {
+  provider: string;
+  model: string;
+  baseUrl: string;
+  api?: string;
+  name?: string;
+  vision?: boolean;
+  tools?: boolean;
+};
+export type Preset = {
+  id?: string;
+  source: string;
+  vision?: boolean;
+  tools?: boolean;
+  api?: string;
+  provider: string;
+  model: string;
+  host: string;
+};
 export type Connection = Preset & {
   choices: Preset[];
 

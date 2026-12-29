@@ -380,3 +380,28 @@ aside > button svg,
 .review pre {
   font-size: 12px;
 }
+fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+fieldset label,
+fieldset input[type="search"] {
+  display: block;
+  margin: 12px 0;
+}
+.linkRow {
+  border: 1px solid var(--line);
+  background: var(--raised);
+  border-radius: 14px;
+  padding: 12px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.linkRow p {
+  margin: 4px 0;
+}
+.composer button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

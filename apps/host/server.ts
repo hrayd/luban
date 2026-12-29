@@ -5,7 +5,8 @@ import type { ServerResponse } from "node:http";
 
 import { Notice } from "./folders.js";
 import { Work, Occupied } from "./work.js";
-import type { Link } from "./connection.js";
+import type { Config } from "../../packages/protocol/index.js";
+import { presets, type Link } from "./connection.js";
 const nonce = () => randomBytes(32).toString("hex");
 export async function listen(
   web: string,
@@ -77,24 +78,37 @@ export async function listen(
     clients.set("Bearer " + token, Date.now() + 12 * 3600000);
     return { token };
   });
+  api.get("/api/catalog", async () => presets);
   let testing = false;
-  api.post<{ Body: { key: string; model: string } }>(
-    "/api/model",
-    async (req, res) => {
-      if (!link || testing)
-        return res.code(409).send({ message: "请等待当前测试结束" });
-      testing = true;
-      try {
-        const error = await link.test(req.body?.key, req.body?.model);
-        if (error) return res.code(400).send({ message: error });
-        notify();
-        return link.status();
-      } finally {
-        testing = false;
-      }
-    },
-  );
+  api.post<{
+    Body: {
+      key: string;
+      model: string;
+      config?: Config;
+      action?: "default" | "remove";
+      id: string;
+    };
+  }>("/api/model", async (req, res) => {
+    if (!link || testing)
+      return res.code(409).send({ message: "请等待当前测试结束" });
+    testing = true;
+    try {
+      const { action, id, key, model, config } = req.body;
+      if (action === "remove") await work?.stopConnection(id);
+      const error = action
+        ? await link.manage(id, action === "remove")
+        : await link.test(key, model, config);
+      if (error) return res.code(400).send({ message: error });
+      notify();
+      return link.status();
+    } finally {
+      testing = false;
+    }
+  });
   const work = options && new Work(options.data, options.parent, notify);
+  api.post<{ Body: { id: string } }>("/api/blank", async ({ body }) =>
+    work?.folders.draft(work.directory(body.id)),
+  );
   api.post<{ Body: { action: string; id: string } }>(
     "/api/folder",
     async ({ body }) => {
@@ -169,30 +183,34 @@ export async function listen(
       parent?: string;
       text: string;
       model: string;
+      connectionId: string;
+      previous?: string;
     };
   }>("/api/send", async ({ body }, res) => {
     if (!link || !work || typeof body.text !== "string") throw Error();
-    if (body.model !== link.current().id)
-      return res.code(409).send({ message: "模型已变化，请先核对发送目标" });
+    const target = link.find(body.connectionId);
     if (
-      body.id &&
-      (work.history().find((h) => h.id === body.id)?.modelId ??
-        "deepseek-flash") !== body.model
+      !target ||
+      target.id !== body.connectionId ||
+      target.config.model !== body.model ||
+      testing
     )
-      return res
-        .code(409)
-        .send({ message: "请先恢复原会话的模型连接，或直接开始新会话。" });
+      throw new Notice("连接已变化或测试中，请核对发送目标");
+    if (body.id && work.view(body.id).connectionId !== body.previous)
+      throw new Notice("会话已切换连接，请重新核对历史");
     const key = body.receipt;
     if (key && (typeof key !== "string" || key.length > 64)) throw Error();
     if (key && receipts.has(key)) return { id: receipts.get(key) };
     const id = work.start(
       body.text,
-      link.credential(),
+      target.key,
       body.id,
-      link.current(),
+      link.current(target.id),
       body.project,
       body.parent,
       body.preview,
+      target.id,
+      target.config.tools,
     );
     if (key) {
       receipts.set(key, id);

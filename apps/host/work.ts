@@ -331,6 +331,8 @@ export class Work {
     projectId?: string,
     expected?: string,
     preview?: string,
+    connectionId?: string,
+    allowTools = true,
   ) {
     if (this.warning) throw new Notice(this.warning);
     if (!text.trim() || !key) throw Error("无法开始");
@@ -338,7 +340,7 @@ export class Work {
     let item: RecordInfo, manager: SessionManager;
     if (id) {
       item = this.lookup(id);
-      if ((item.modelId ?? defaultModel.id) !== model.id)
+      if (!connectionId && (item.modelId ?? defaultModel.id) !== model.id)
         throw Error("请恢复此会话的模型连接");
       this.available(verify(item));
       if (!existsSync(item.file)) {
@@ -366,6 +368,23 @@ export class Work {
         interrupted: false,
       };
     }
+    if (id && connectionId !== item.connectionId) {
+      const history = manager.buildSessionContext().messages;
+      if (
+        !model.input.includes("image") &&
+        history.some(
+          (m) =>
+            "content" in m &&
+            Array.isArray(m.content) &&
+            m.content.some((c) => c.type === "image"),
+        )
+      )
+        throw new Notice("历史含图片，请切换视觉模型或新建会话");
+      if (!allowTools && history.some((m) => m.role === "toolResult"))
+        throw new Notice("历史含工具结果，请更换模型或新建会话");
+    }
+    item.connectionId = connectionId;
+    item.modelId = model.id;
     item.empty = false;
     const previous = item.interrupted;
     item.interrupted = true;
@@ -386,7 +405,7 @@ export class Work {
     };
     this.errors.delete(item.id);
     this.active.set(item.id, run);
-    run.done = this.execute(item, manager, run, text, key, model);
+    run.done = this.execute(item, manager, run, text, key, model, allowTools);
     this.notify();
     return item.id;
   }
@@ -397,6 +416,7 @@ export class Work {
     text: string,
     key: string,
     model: Builtin,
+    allowTools: boolean,
   ) {
     let runtime: ModelRuntime | undefined;
     try {
@@ -405,8 +425,16 @@ export class Work {
         credentials: new InMemoryCredentialStore(),
         refreshOnCreate: false,
       });
+      if (model.provider.startsWith("custom-"))
+        runtime.registerProvider(model.provider, {
+          baseUrl: model.baseUrl,
+          api: model.api,
+          models: [model],
+        });
       await runtime.setRuntimeApiKey(model.provider, key);
-      const customTools = tools(() => verify(item), run.review);
+      const customTools = !allowTools
+        ? []
+        : tools(() => verify(item), run.review);
       const { session } = await createAgentSession({
         cwd: verify(item),
         agentDir: this.data,
@@ -491,6 +519,13 @@ export class Work {
     this.notify();
     await run.session?.abort();
     await run.done;
+  }
+  async stopConnection(id: string) {
+    await Promise.all(
+      this.entries
+        .filter((e) => e.connectionId === id)
+        .map((e) => this.stop(e.id)),
+    );
   }
   async shutdown() {
     await Promise.all([...this.active.keys()].map((id) => this.stop(id)));

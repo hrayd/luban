@@ -1,7 +1,9 @@
 import { setGlobalProxyFromEnv } from "node:http";
 import path from "node:path";
 import { listen } from "./server.js";
-import { Link } from "./connection.js";
+import { Link, noRedirect } from "./connection.js";
+// This process only makes model requests. Never forward credentials on redirect.
+globalThis.fetch = noRedirect(globalThis.fetch);
 const port = process.parentPort;
 let service: Awaited<ReturnType<typeof listen>>;
 let saved: (result: { persistent: boolean; error?: boolean }) => void;
