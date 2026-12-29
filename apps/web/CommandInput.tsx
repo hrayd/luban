@@ -182,8 +182,8 @@ export function CommandInput({
   }
   if (kind === "/") {
     add({
-      label: "选择文件",
-      hint: "/file · 添加材料",
+      label: "添加材料",
+      hint: "/file · 选择文件",
       icon: "file",
       disabled: disabled || running,
       choose: () => {
@@ -421,6 +421,11 @@ export function CommandInput({
         ref={list}
         onMouseDown={(e) => e.preventDefault()}
       >
+        {kind === "permissions" && (
+          <p className="scopeNote">
+            读取的项目内容可能发送给当前模型。只读仍允许搜索，敏感文件请移出项目。
+          </p>
+        )}
         {kind === "@" && (
           <div className="referenceHead">
             {refs.prefix && (
@@ -621,11 +626,12 @@ export function CommandInput({
         <button
           disabled={disabled || loading}
           aria-label="指令"
-          title="指令 /"
+          title="添加材料与指令 /"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => (menu ? open() : virtual("/"))}
         >
           <Icon name="plus" />
+          <span className="materialLabel">材料与指令</span>
         </button>
         {children}
       </div>

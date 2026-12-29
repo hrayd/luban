@@ -1,7 +1,7 @@
+import { projectName } from "./project-name.js";
 import { useMemo, useState } from "react";
 import type { Entry, State } from "../../packages/protocol/index.js";
 import { Icon } from "./Icon.js";
-import { basename } from "./Selectors.js";
 
 type Sessions = {
   active?: string;
@@ -41,12 +41,14 @@ function Rows({
 
 function Project({
   folder: f,
+  label,
   busy,
   start,
   reveal,
   remove,
   ...sessions
 }: Sessions & {
+  label: string;
   folder: State["projects"][number];
   busy: boolean;
   start: () => void;
@@ -65,12 +67,12 @@ function Project({
         >
           <Icon name="folder" />
           <Icon name="down" />
-          <span>{basename(f.cwd)}</span>
+          <span>{label}</span>
         </button>
         <button
           className="recentAction"
           title="项目选项"
-          aria-label={basename(f.cwd) + " 的项目选项"}
+          aria-label={label + " 的项目选项"}
           disabled={busy}
           popoverTarget={"project-" + f.id}
         >
@@ -79,7 +81,7 @@ function Project({
         <button
           className="recentAction"
           title="新建会话"
-          aria-label={"在 " + basename(f.cwd) + " 中新建会话"}
+          aria-label={"在 " + label + " 中新建会话"}
           disabled={busy}
           onClick={start}
         >
@@ -152,6 +154,7 @@ export function SessionList({
           <Project
             key={f.id}
             folder={f}
+            label={projectName(f.cwd, projects)}
             history={grouped.get(f.cwd) ?? []}
             active={active}
             select={select}
@@ -169,7 +172,12 @@ export function SessionList({
           <Icon name="down" />
         </summary>
         <nav aria-label="最近会话">
-          <Rows initial={10} history={history} active={active} select={select} />
+          <Rows
+            initial={10}
+            history={history}
+            active={active}
+            select={select}
+          />
           {!history.length && <p>暂无会话</p>}
         </nav>
       </details>

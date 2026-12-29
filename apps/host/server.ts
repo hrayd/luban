@@ -1,4 +1,6 @@
 import { references } from "./references.js";
+import { VERSION } from "@earendil-works/pi-coding-agent";
+import { report } from "../diagnostics.js";
 import { serveCli, installCli } from "./cli.js";
 import Fastify from "fastify";
 import serve from "@fastify/static";
@@ -20,6 +22,8 @@ export async function listen(
   web: string,
   link?: Link,
   options?: {
+    system?: string;
+    version?: string;
     cli?: string;
     activity?: (running: boolean) => void;
     pick?: (title: string, trustPath?: string) => Promise<string | undefined>;
@@ -152,7 +156,23 @@ export async function listen(
       savingModel = false;
     }
   });
-  const work = options && new Work(options.data, options.parent, notify);
+  const work = options && new Work(options.data, options.parent, notify, link);
+  api.get("/api/diagnostics", async () => {
+    const status = link?.status();
+    return report(options?.version ?? "", {
+      system: options?.system,
+      pi: VERSION,
+      request: link?.lastRequest,
+      cli: !!closeCli,
+      folders: !!work?.folders.warning,
+      history: !!work?.warning,
+      session: work?.sessionBlocked,
+      connection: !!link?.warning,
+      configured: status?.configured,
+      persistent: status?.persistent,
+      interrupted: work?.history().some((h) => h.interrupted),
+    });
+  });
   api.post<{ Body: { id: string } }>("/api/blank", async ({ body }) =>
     work?.folders.draft(work.directory(body.id)),
   );
@@ -228,7 +248,7 @@ export async function listen(
       theme: work?.folders.theme,
       parent: work?.folders.parent,
       projects: work?.folders.list(),
-      warning: work?.warning || work?.folders.warning,
+      warning: work?.warning || work?.folders.warning || link?.warning,
       history: work?.history(),
       view:
         query.id && work?.history().some((e) => e.id === query.id)
@@ -345,12 +365,12 @@ export async function listen(
         typeof body.yes !== "boolean" ||
         !work?.decide(body.id, body.request, body.yes === true)
       )
-        throw Error();
+        throw new Notice("此确认已失效或已由其他窗口处理，请查看最新结果。");
       return {};
     },
   );
   api.post<{ Body: Parameters<Work["importText"]>[0] }>(
-    "/api/import",
+    "/api/import", {bodyLimit:17*1024*1024},
     async ({ body }) => work?.importText(body),
   );
   api.post<{ Body: { id: string; path?: string } }>(

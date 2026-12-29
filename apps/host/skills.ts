@@ -8,15 +8,35 @@ export function userSkills(data: string) {
   if (!lstatSync(dir).isDirectory()) throw Error();
   return dir;
 }
+export const bundled = join(
+  import.meta.dirname,
+  "../../skills",
+  "weekly-report",
+  "SKILL.md",
+);
+const builtins = [
+  bundled,
+  ...["xlsx", "docx", "pdf"].map((name) =>
+    join(import.meta.dirname, "../../skills", name, "SKILL.md"),
+  ),
+];
+export function skillLabel(file: string | undefined, data: string) {
+  if (file === bundled) return "内置技能 weekly-report · 整理周报";
+  if (!file || basename(file) !== "SKILL.md") return;
+  const name = basename(join(file, ".."));
+  if (builtins.includes(file)) return "内置技能 " + name;
+  if (file === join(data, "skills", name, "SKILL.md"))
+    return "用户技能 " + name;
+}
 export function discover(data: string) {
-  const bundled = join(
-    import.meta.dirname,
-    "../../skills",
-    "weekly-report",
-    "SKILL.md",
-  );
-  const paths = [bundled],
-    warnings: string[] = [];
+  const warnings: string[] = [];
+  const paths = builtins.filter((file) => {
+    try {
+      if (lstatSync(file).isFile()) return true;
+    } catch {}
+    warnings.push(skillLabel(file, data) + " 缺失，请修复安装。");
+    return false;
+  });
   try {
     const dir = userSkills(data);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -43,7 +63,7 @@ export function discover(data: string) {
   });
   for (const d of result.diagnostics)
     warnings.push(
-      (d.path === bundled ? "随包" : "用户") +
+      (d.path && builtins.includes(d.path) ? "随包" : "用户") +
         "技能 " +
         (d.path ? basename(join(d.path, "..")) : "") +
         (d.collision

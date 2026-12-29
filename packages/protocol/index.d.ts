@@ -9,6 +9,9 @@ export type Entry = {
   interrupted: boolean;
 };
 export type Line = {
+  decision?: string;
+  outcome?: string;
+  image?: boolean;
   role: string;
   text: string;
   tool?: string;
@@ -18,7 +21,12 @@ export type Line = {
   exit?: number;
   truncated?: boolean;
 };
-export type Pending = { id: string; command: string; reason: string };
+export type Pending = {
+  target?: string;
+  id: string;
+  command: string;
+  reason: string;
+};
 export type View = Entry & {
   unavailable: boolean;
   messages: Line[];
@@ -26,6 +34,7 @@ export type View = Entry & {
   stopping?: boolean;
   compacting?: boolean;
   activity?: string;
+  startedAt?: number;
   running: boolean;
   pending?: Pending;
   error?: string;
@@ -47,6 +56,9 @@ export type ModelOption = {
   output?: number;
 };
 export type Preset = {
+  lastRequest?: string;
+  usedTools?: boolean;
+  usedImage?: boolean;
   group?: string;
   id?: string;
   source: string;

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { safeStorage } from "electron";
 type Protection = Pick<
@@ -26,4 +27,12 @@ export function vault(path: string, storage: Protection) {
       return true;
     },
   };
+}
+
+// Never fall back to a stale credential if the current vault is unreadable.
+export function readConnection(data: string, storage: Protection) {
+  const current = join(data, "connection.bin");
+  const file = existsSync(current) ? current : join(data, "deepseek.bin");
+  const key = vault(file, storage).read();
+  return { file, key, locked: existsSync(file) && !key };
 }

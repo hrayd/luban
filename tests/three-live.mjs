@@ -90,9 +90,9 @@ try {
       "修复后用 bash 仅运行一次 node test.cjs 复测，报告实际退出码，不再修改文件。",
     );
   await desktop
-    .getByText("完成后继续", { exact: true })
+    .getByText("完成后发送", { exact: true })
     .click({ timeout: 10000 });
-  await desktop.getByText(/Pi 已接收/).waitFor({ timeout: 5000 });
+  await desktop.getByText(/已提交，等待处理/).waitFor({ timeout: 5000 });
   step = "browser tools";
   await web
     .locator(".tool summary")

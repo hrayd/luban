@@ -1,3 +1,4 @@
+import { protectedMessage } from "../backup.js";
 import { defaultFolder } from "../default-folder.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -63,7 +64,10 @@ export class Folders {
       try {
         const v = JSON.parse(readFileSync(this.path, "utf8"));
         if (
+          "version" in v ||
+          "schemaVersion" in v ||
           !Array.isArray(v.recent) ||
+          (v.defaults !== undefined && !Array.isArray(v.defaults)) ||
           (v.theme !== undefined && !["light", "dark"].includes(v.theme)) ||
           ![
             ...v.recent,
@@ -80,7 +84,7 @@ export class Folders {
           throw Error();
         this.prefs = v;
       } catch {
-        this.warning = "目录配置损坏。原件已保留，请退出后恢复 folders.json。";
+        this.warning = protectedMessage(this.path, "目录配置");
       }
     }
   }

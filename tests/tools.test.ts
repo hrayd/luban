@@ -103,9 +103,49 @@ test("literal scoped intent, changed target, timeout and competing replies", asy
     const wait = r.ask("publish", "外发");
     const token = r.pending!.id;
     vi.advanceTimersByTime(120001);
-    await expect(wait).rejects.toThrow();
+    await expect(wait).rejects.toThrow("确认超时，未执行");
     expect(r.decide(token, true)).toBe(false);
   } finally {
     vi.useRealTimers();
   }
 });
+test("decisions have unique reasons and stale replies cannot authorize", async () => {
+  const review = new Review(() => {});
+  const denied = review.ask("demo", "test");
+  const token = review.pending!.id;
+  expect(review.decide(token, false)).toBe(true);
+  expect(review.decide(token, true)).toBe(false);
+  await expect(denied).rejects.toThrow("已拒绝，未执行");
+  const cancelled = review.ask("other", "test");
+  review.cancel();
+  await expect(cancelled).rejects.toThrow("已取消，未执行");
+  const stopped = review.ask("third", "test");
+  review.close();
+  await expect(stopped).rejects.toThrow("已停止，未执行");
+});
+test.each(["quoted", "interactive"])(
+  "refusing a %s deletion prevents another tool writing that target",
+  async (variant) => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "luban-refusal-")));
+    writeFileSync(join(cwd, "旧稿.txt"), "保留");
+    const r = new Review(() => {});
+    const run = (name: string, args: any) =>
+      tools(() => cwd, r)
+        .find((t) => t.name === name)!
+        .execute("test", args, undefined, undefined, undefined as never);
+    const deleted = run(process.platform === "win32" ? "powershell" : "bash", {
+      command:
+        variant === "quoted"
+          ? 'rm "旧稿.txt"'
+          : `rm -i -- '${join(cwd, "旧稿.txt")}'`,
+    });
+    expect(r.pending?.target).toBe("旧稿.txt");
+    r.decide(r.pending!.id, false);
+    await expect(deleted).rejects.toThrow("已拒绝");
+    await expect(
+      run("write", { path: "旧稿.txt", content: "" }),
+    ).rejects.toThrow("已拒绝");
+    await run("write", { path: "独立.txt", content: "不受影响" });
+    expect(readFileSync(join(cwd, "旧稿.txt"), "utf8")).toBe("保留");
+  },
+);

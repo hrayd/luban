@@ -1,4 +1,5 @@
 import {
+  session,
   safeStorage,
   app,
   BrowserWindow,
@@ -10,6 +11,7 @@ import {
   utilityProcess,
   type UtilityProcess,
 } from "electron";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 // Only the unpackaged Playwright fixture opts in. CLI background startup
@@ -37,12 +39,21 @@ function show(url: string) {
   const origin = new URL(url).origin;
   win = new BrowserWindow({
     ...(hiddenTest && { show: false, focusable: false, skipTaskbar: true }),
+    ...(process.platform === "darwin" && {
+      titleBarStyle: "hidden",
+      trafficLightPosition: { x: 16, y: 15 },
+    }),
+    ...(process.platform === "win32" && {
+      titleBarStyle: "hidden",
+      titleBarOverlay: { height: 44 },
+    }),
     width: 1120,
     height: 780,
     minWidth: 720,
     minHeight: 550,
     webPreferences: {
       ...(hiddenTest && { backgroundThrottling: false }),
+      preload: path.join(__dirname, "frame.cjs"),
       sandbox: true,
       nodeIntegration: false,
       contextIsolation: true,
@@ -61,7 +72,16 @@ function show(url: string) {
   void win.loadURL(url);
 }
 async function boot() {
-  const { vault } = await import("./vault.js");
+  const { vault, readConnection } = await import("./vault.js");
+  const { report } = await import("../diagnostics.js");
+  const { protectedMessage } = await import("../backup.js");
+  const data = app.getPath("userData");
+  const system = process.getSystemVersion();
+  const source = readConnection(data, safeStorage);
+  let failure: Parameters<typeof report>[1]["failure"];
+  const version: string = app.isPackaged
+    ? app.getVersion()
+    : require("../../package.json").version;
   const storage = vault(
     path.join(app.getPath("userData"), "connection.bin"),
     safeStorage,
@@ -106,12 +126,11 @@ async function boot() {
         )
       : undefined,
     parent: path.join(app.getPath("documents"), "Luban 工作区"),
-    key:
-      storage.read() ||
-      vault(
-        path.join(app.getPath("userData"), "deepseek.bin"),
-        safeStorage,
-      ).read(),
+    key: source.key,
+    locked: source.locked,
+    version,
+    system,
+    runtime: process.versions.electron,
     proxy: {
       HTTPS_PROXY: process.env.HTTPS_PROXY || process.env.https_proxy,
       NO_PROXY: process.env.NO_PROXY || process.env.no_proxy,
@@ -119,6 +138,19 @@ async function boot() {
   });
   const timer = setTimeout(() => proc.kill(), 30000);
   proc.on("message", async (m) => {
+    if (m.type === "route") {
+      const route = await session.defaultSession
+        .resolveProxy(m.origin)
+        .catch(() => "");
+      if (child === proc) proc.postMessage({ type: "route", id: m.id, route });
+      return;
+    }
+    if (m.type === "startupFailure") failure = m.reason;
+    if (m.type === "protect")
+      proc.postMessage({
+        type: "protected",
+        warning: protectedMessage(source.file, "模型配置"),
+      });
     if (m.type === "activity") running = m.running;
     if (m.type === "pick") {
       try {
@@ -128,7 +160,7 @@ async function boot() {
             message: m.title,
             detail:
               m.trustPath +
-              "\n\nLuban 可读取和修改这里的文件，并以你的系统账号运行命令。项目脚本可能访问其他文件或网络。请只信任来源可靠的文件夹。\n\n确认后会创建并立即删除一个空文件，检查读写权限。",
+              "\n\n模型可通过工具读取和修改这里的文件。读取的内容可能发送给所选模型。请只放入本次需要的材料。\n\n命令以你的系统账号运行，项目脚本可能访问其他文件或网络。\n\n确认后会创建并立即删除一个空文件，检查读写权限。",
             buttons: ["信任文件夹", "取消"],
             defaultId: 1,
             cancelId: 1,
@@ -156,7 +188,10 @@ async function boot() {
     if (m.type === "open") void shell.openPath(m.dir);
     if (m.type === "save") {
       try {
-        proc.postMessage({ type: "saved", persistent: storage.save(m.key) });
+        proc.postMessage({
+          type: "saved",
+          persistent: !source.locked && storage.save(m.key),
+        });
       } catch {
         proc.postMessage({ type: "saved", error: true });
       }
@@ -180,18 +215,43 @@ async function boot() {
       return;
     }
     win?.destroy();
-    if (
-      dialog.showMessageBoxSync({
+    failure ??= crashed ? "意外退出" : "启动失败";
+    const preview = JSON.stringify(
+      report(version, { failure, system }),
+      null,
+      2,
+    );
+    const hint = crashed
+      ? "重启后可查看已保存的会话。请检查工作目录及残留进程，未完成的操作不会自动重跑。"
+      : failure === "组件版本不匹配"
+        ? "请退出并重新安装完整的同版本应用。"
+        : "请检查安装、可用空间与数据目录权限。";
+    for (;;) {
+      const action = dialog.showMessageBoxSync({
         type: "error",
-        message: crashed ? "本机服务意外退出" : "本机服务未能启动",
-        detail: crashed
-          ? "重启后可查看已保存的会话。请检查工作目录及残留进程，未完成的操作不会自动重跑。"
-          : "请检查安装与数据目录权限。",
-        buttons: ["重试", "退出"],
-      }) === 0
-    )
-      boot();
-    else app.quit();
+        message: "本机服务" + failure,
+        detail: hint + "\n\n诊断预览\n" + preview,
+        buttons: ["重试", "退出", "导出诊断"],
+        cancelId: 1,
+      });
+      if (action === 0) {
+        void boot();
+        return;
+      }
+      if (action === 1) {
+        app.quit();
+        return;
+      }
+      const file = dialog.showSaveDialogSync({
+        defaultPath: "Luban-diagnostics.json",
+      });
+      if (file)
+        try {
+          writeFileSync(file, preview, { mode: 0o600, flag: "wx" });
+        } catch {
+          dialog.showErrorBox("未能导出诊断", "请选择可写位置并使用新文件名。");
+        }
+    }
   });
 }
 if (!app.requestSingleInstanceLock()) app.quit();

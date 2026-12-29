@@ -121,7 +121,7 @@ async function show(id: string, follow: boolean) {
 }
 const cli = new Command()
   .name("luban")
-  .description("使用本机 Luban 默认模型，仅在可信目录提交。");
+  .description("使用本机 Luban 默认模型。");
 cli
   .command("submit <text>")
   .option("-C, --cwd <path>", "工作目录", process.cwd())

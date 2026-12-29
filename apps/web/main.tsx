@@ -1,3 +1,5 @@
+import { RunStatus } from "./RunStatus.js";
+import { projectName } from "./project-name.js";
 import { CommandInput } from "./CommandInput.js";
 import type { ComposerMode } from "../../packages/protocol/index.js";
 import { defaultFolder as preview } from "../default-folder.js";
@@ -21,7 +23,7 @@ const useDesk = create<{ state?: State; error: string; offline: boolean }>(
 const set = useDesk.setState;
 let current = sessionStorage.current || "",
   seq = 0;
-async function refresh() {
+async function refresh(): Promise<void> {
   const n = ++seq;
   try {
     const state = await request(
@@ -34,7 +36,18 @@ async function refresh() {
       }
       set({ state });
     }
-  } catch {
+  } catch (err) {
+    if (n !== seq) return;
+    if (
+      current &&
+      err instanceof Error &&
+      "status" in err &&
+      err.status === 400
+    ) {
+      current = sessionStorage.current = "";
+      set({ error: err.message });
+      return refresh();
+    }
     set({ error: "读取失败，请刷新或从应用菜单重新打开。" });
   }
 }
@@ -101,10 +114,16 @@ function Desk() {
   const [submitted, remember] = useState<
     Record<string, { text: string; picture?: Picture }>
   >({});
+  const [imports, setImports] = useState<Record<string, string[]>>({});
+  const [copying, setCopying] = useState<string>();
   const draft = drafts[draftKey] ?? "";
   function type(value: string) {
     change((old) => ({ ...old, [draftKey]: value }));
   }
+  useEffect(() => {
+    if (error.startsWith("已提交，") && !state?.view?.running)
+      set({ error: "本轮已结束，请在会话中核对补充内容。" });
+  }, [error, state?.view?.running]);
   const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
@@ -144,10 +163,6 @@ function Desk() {
         /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd)))
     : !project;
 
-  const firstUse = !state.history.some((h) => h.cwd === cwd);
-  const composing = !!draft.trim() || !!picture;
-  const showTrust = !v && firstUse && !project && (composing || !!prepared);
-
   function compact() {
     if (v)
       void act("compact", {
@@ -166,26 +181,27 @@ function Desk() {
           throw Error("请选择 PNG 或 JPEG 图片。");
         if (file.size > 10 * 1024 * 1024)
           throw Error("请使用 10 MB 以内的图片。");
-        const data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(",")[1]);
-          reader.onerror = () => reject(Error("图片读取失败"));
-          reader.readAsDataURL(file);
-        });
+        const data = await readBase64(file);
         const mimeType = file.type;
         attach((old) => ({ ...old, [draftKey]: { mimeType, data } }));
         set({ error: "" });
         return;
       }
-      let text: string;
-      try {
-        text = new TextDecoder("utf-8", {
-          fatal: true,
-          ignoreBOM: true,
-        }).decode(await file.arrayBuffer());
-      } catch {
-        throw Error("请添加 UTF-8 文本文件，或粘贴文字。");
-      }
+      setCopying(draftKey);
+      let text: string | undefined, binary: string | undefined;
+      if (/\.(xlsx|docx|pdf)$/i.test(file.name)) {
+        if (!file.size || file.size > 12 * 1024 * 1024)
+          throw Error("请选择非空且不超过 12 MB 的办公文件。");
+        binary = await readBase64(file);
+      } else
+        try {
+          text = new TextDecoder("utf-8", {
+            fatal: true,
+            ignoreBOM: true,
+          }).decode(await file.arrayBuffer());
+        } catch {
+          throw Error("请添加 UTF-8 文本文件，或粘贴文字。");
+        }
       const result = await request("/import", {
         id: v?.id,
         project: folder?.id,
@@ -193,9 +209,19 @@ function Desk() {
         preview,
         name: file.name,
         text,
+        binary,
       });
       if (result.folder) prepare(result.folder);
-      type(draft + (draft ? "\n" : "") + "材料：" + result.name + "\n");
+      change((old) => ({
+        ...old,
+        [draftKey]: [old[draftKey], "材料：" + result.name + "\n"]
+          .filter(Boolean)
+          .join("\n"),
+      }));
+      setImports((old) => ({
+        ...old,
+        [draftKey]: [...(old[draftKey] ?? []), result.name],
+      }));
       set({
         error:
           result.name !== file.name
@@ -206,6 +232,7 @@ function Desk() {
       occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
     } finally {
+      setCopying(undefined);
       wait(false);
     }
   }
@@ -213,6 +240,7 @@ function Desk() {
     if (!v && !project) {
       prepare(undefined);
     }
+    setImports((old) => ({ ...old, [draftKey]: [] }));
     type("");
     attach((old) => ({ ...old, [draftKey]: undefined }));
     target((old) => ({ ...old, [draftKey]: "" }));
@@ -246,7 +274,7 @@ function Desk() {
       } else if (url === "supplement") {
         type("");
         if (current === v?.id)
-          set({ error: "Pi 已接收，实际处理以会话消息为准。" });
+          set({ error: "已提交，等待处理。请在会话中核对是否已接收。" });
       } else if (url === "send") {
         remember((old) => ({ ...old, [result.id]: { text: draft, picture } }));
         if (!v)
@@ -368,6 +396,27 @@ function Desk() {
             />
           )}
         </header>
+        {!offline &&
+          state.history.some(
+            (h) => h.status === "待确认" && h.id !== v?.id,
+          ) && (
+            <div className="pendingLinks">
+              {state.history
+                .filter((h) => h.status === "待确认" && h.id !== v?.id)
+                .map((h) => (
+                  <button
+                    key={h.id}
+                    title={h.cwd}
+                    onClick={() => {
+                      closeDrawer();
+                      select(h.id);
+                    }}
+                  >
+                    待确认 · {projectName(h.cwd, state.projects)} / {h.title} ›
+                  </button>
+                ))}
+            </div>
+          )}
         {offline && (
           <strong>
             连接中断，正在重新连接。任务可能仍在运行，若应用已退出，请从应用菜单重新打开。
@@ -383,7 +432,13 @@ function Desk() {
           </strong>
         )}
         {error && (
-          <strong>
+          <strong
+            className={
+              error.startsWith("已") || error.startsWith("原请求")
+                ? "notice"
+                : ""
+            }
+          >
             {error}
             {owner && (
               <button onClick={() => select(owner)}>查看占用会话</button>
@@ -406,7 +461,7 @@ function Desk() {
                   <>
                     <span>想在「</span>
                     <span className="projectName" title={cwd}>
-                      {basename(cwd)}
+                      {projectName(cwd, state.projects)}
                     </span>
                     <span>」中完成什么？</span>
                   </>
@@ -419,6 +474,20 @@ function Desk() {
             v.messages.map((m, i) => (
               <Message
                 line={m}
+                blocked={!!draft || !!picture}
+                restore={
+                  !v.running
+                    ? () => {
+                        type(
+                          m.image ? m.text.replace(/ \[图片\]$/, "") : m.text,
+                        );
+                        set({
+                          error:
+                            "原请求已恢复，请核对材料和发送目标。未发送的编辑仅保留在本页。",
+                        });
+                      }
+                    : undefined
+                }
                 key={i}
                 open={(path) => act("open", { path })}
               />
@@ -429,47 +498,56 @@ function Desk() {
               上次运行中断，结果未知。请检查工作目录与残留进程，旧确认已失效，不会自动重跑。
             </strong>
           )}
-          {v?.error && (
-            <strong>
-              {v.error}
-              {submitted[v.id] && !draft && !picture && (
-                <button
-                  onClick={() => {
-                    type(submitted[v.id].text);
-                    attach((old) => ({
-                      ...old,
-                      [draftKey]: submitted[v.id].picture,
-                    }));
-                  }}
-                >
-                  恢复上次输入
-                </button>
-              )}
-            </strong>
-          )}
+          {v?.error &&
+            v.messages.findLast((m) => m.role === "你")?.outcome !==
+              v.error && (
+              <strong className="outcome">
+                {v.error}
+                {submitted[v.id] && !draft && !picture && (
+                  <button
+                    onClick={() => {
+                      type(submitted[v.id].text);
+                      attach((old) => ({
+                        ...old,
+                        [draftKey]: submitted[v.id].picture,
+                      }));
+                    }}
+                  >
+                    恢复上次输入
+                  </button>
+                )}
+              </strong>
+            )}
           <div ref={end} />
         </article>
         <footer>
+          {v && !offline && <RunStatus view={v} key={v.runId ?? v.id} />}
           {p && !offline && (
-            <div className="review">
-              <b>等待确认 · 仅本次操作</b>
-              <pre>{p.command.split("\n")[0].slice(0, 160)}</pre>
-              <p>{p.reason} 操作可能无法撤销。</p>
-              <p>{v?.cwd}</p>
-              <details>
-                <summary>命令与参数</summary>
+            <div className="review" key={p.id}>
+              <b>
+                等待确认 · {projectName(v!.cwd, state.projects)}
+                {p.target && " / " + p.target}
+              </b>
+              <p>{p.reason}</p>
+              <details open={true}>
+                <summary>命令与工作目录</summary>
                 <pre>{p.command}</pre>
+                <p>{v?.cwd}</p>
               </details>
-              <button
-                onClick={() => act("decide", { request: p.id, yes: true })}
-              >
-                允许一次
-              </button>
-              <button
-                onClick={() => act("decide", { request: p.id, yes: false })}
-              >
-                拒绝
-              </button>
+              <div className="decisions">
+                <button
+                  disabled={busy}
+                  onClick={() => act("decide", { request: p.id, yes: false })}
+                >
+                  拒绝
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => act("decide", { request: p.id, yes: true })}
+                >
+                  允许一次
+                </button>
+              </div>
             </div>
           )}
           {switching && (
@@ -488,13 +566,41 @@ function Desk() {
             </p>
           )}
           {selected?.tools === false && (
-            <p>仅文本回答，不能执行工具或写入文件。可切换模型。</p>
+            <p>当前模型仅支持文本回答，无法调用工具或写入文件。</p>
           )}
-          {showTrust && (
-            <p>
-              请只处理可信项目。Luban
-              可修改文件，以你的账号执行命令，脚本可能访问其他文件或网络。
+          {v?.running && !v.compacting && !p && !v.stopping && draft.trim() && (
+            <div className="supplements" aria-label="选择补充时机">
+              {(["steer", "followUp"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  disabled={busy || offline || !!picture || !draft.trim()}
+                  title={
+                    mode === "steer"
+                      ? "本轮工具结束后介入，不能撤回已执行的操作"
+                      : "等当前工作结束再处理"
+                  }
+                  onClick={() =>
+                    act("supplement", {
+                      mode,
+                      text: draft,
+                      runId: v.runId,
+                    })
+                  }
+                >
+                  {mode === "steer" ? "补充当前要求" : "完成后发送"}
+                </button>
+              ))}
+            </div>
+          )}
+          {copying === draftKey && <p role="status">正在复制材料…</p>}
+          {!!imports[draftKey]?.length && (
+            <p className="materialNote" role="status">
+              已复制至 {projectName(cwd, state.projects)} ·{" "}
+              {imports[draftKey].join("、")}（删除文字会保留文件）
             </p>
+          )}
+          {/@"[^"]+"/.test(draft) && (
+            <p className="materialNote">项目路径引用 · 不会另存副本</p>
           )}
           <Workspace
             cwd={cwd}
@@ -511,7 +617,8 @@ function Desk() {
           <div className="composer">
             {picture && (
               <div>
-                已添加 {picture.mimeType === "image/png" ? "PNG" : "JPEG"} 图片
+                待发送 · 已添加{" "}
+                {picture.mimeType === "image/png" ? "PNG" : "JPEG"} 图片
                 {selected?.vision === false
                   ? " · 当前模型不支持图片，请移除或切换模型"
                   : selected?.vision === undefined
@@ -585,30 +692,6 @@ function Desk() {
                 select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
                 settings={settingsPage}
               />
-              {v?.running &&
-                !v.compacting &&
-                !p &&
-                !v.stopping &&
-                (["steer", "followUp"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    disabled={busy || offline || !!picture || !draft.trim()}
-                    title={
-                      mode === "steer"
-                        ? "本轮工具结束后介入，不能撤回已执行的操作"
-                        : "等当前工作结束再处理"
-                    }
-                    onClick={() =>
-                      act("supplement", {
-                        mode,
-                        text: draft,
-                        runId: v.runId,
-                      })
-                    }
-                  >
-                    {mode === "steer" ? "调整当前要求" : "完成后继续"}
-                  </button>
-                ))}
               {v?.running ? (
                 <button
                   className="stop"
@@ -712,3 +795,12 @@ connect()
   .catch(() =>
     set({ offline: true, error: "连接失效，请从应用菜单重新打开。" }),
   );
+
+async function readBase64(file: File) {
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(Error("文件读取失败"));
+    reader.readAsDataURL(file);
+  });
+}

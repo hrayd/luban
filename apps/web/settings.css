@@ -55,7 +55,7 @@
   font-size: 24px;
   line-height: 1.4;
   font-weight: 600;
-  margin: 0 0 6px;
+  margin: 0 0 24px;
 }
 .prefBody h3 {
   font-weight: 550;
@@ -68,10 +68,6 @@
   line-height: 1.65;
   margin: 3px 0 0;
   max-width: none;
-}
-.prefBody .prefLead {
-  font-size: 14px;
-  margin: 0 0 30px;
 }
 .prefBody [role="status"],
 .prefBody [role="alert"] {
@@ -343,7 +339,7 @@
   .prefBody {
     padding: 26px 16px 40px;
   }
-  .prefBody .prefLead {
+  .prefBody h2 {
     margin-bottom: 20px;
   }
   .preferences .modelForm {
@@ -594,4 +590,22 @@
   .modelDialog .formActions button {
     padding: 7px 10px;
   }
+}
+.diagnosticReport {
+  width: 100%;
+}
+.diagnosticReport pre,
+.retention {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.retention {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+  font-size: 14px;
+}
+.retention summary {
+  cursor: pointer;
+  margin-bottom: 10px;
 }

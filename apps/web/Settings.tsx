@@ -21,11 +21,12 @@ const protocols = [
 ];
 
 const pages = [
-  ["模型", "models", "管理模型连接，选择新对话默认使用的模型。"],
-  ["外观", "sun", "选择适合你的工作台配色。"],
-  ["工作区", "folder", "管理未选择项目时的文件保存位置。"],
-  ["技能", "skills", "查看可用技能，或在本机添加自己的技能。"],
-  ["命令行", "terminal", "从终端启动任务，或在工作台继续处理。"],
+  ["模型", "models"],
+  ["外观", "sun"],
+  ["工作区", "folder"],
+  ["技能", "skills"],
+  ["命令行", "terminal"],
+  ["关于与诊断", "mark"],
 ] as const;
 type SettingsProps = {
   state: State;
@@ -56,7 +57,7 @@ export function Settings({
   const [page, go] = useState<(typeof pages)[number]>(pages[0]);
   const [saving, wait] = useState(false);
   const locked = saving || pending;
-  const [title, , subtitle] = page;
+  const [title] = page;
   return (
     <main className="preferences">
       <div className="prefRail">
@@ -81,7 +82,6 @@ export function Settings({
       <div className="prefScroll" key={title}>
         <div className="prefBody">
           <h2>{title}</h2>
-          <p className="prefLead">{subtitle}</p>
           {notice && <div role="status">{notice}</div>}
           {title === "模型" && (
             <Models
@@ -96,10 +96,7 @@ export function Settings({
           )}
           {title === "外观" && (
             <div className="prefRow">
-              <div>
-                <h3>颜色模式</h3>
-                <p>更改后立即生效。</p>
-              </div>
+              <h3>颜色模式</h3>
               <div className="themeOptions">
                 {(["light", "dark"] as const).map((mode) => (
                   <button
@@ -134,6 +131,9 @@ export function Settings({
                 </button>
               </div>
               <p className="prefNote">
+                模型可读取项目中的文件，读取的内容可能发送给当前模型。只读模式仍允许读取和搜索。请用独立文件夹存放需要处理的材料。
+              </p>
+              <p className="prefNote">
                 不在项目中工作时，新对话共用此位置下的「默认项目」文件夹。更改位置不会移动已有文件。
               </p>
             </>
@@ -143,7 +143,7 @@ export function Settings({
               <div className="prefRow">
                 <div>
                   <h3>用户技能</h3>
-                  <p>仅添加可信的技能文件夹，返回工作台时重新加载。</p>
+                  <p>返回工作台时重新加载技能。</p>
                 </div>
                 <button disabled={locked} onClick={() => act("skills")}>
                   <Icon name="folder" />
@@ -165,13 +165,13 @@ export function Settings({
               ))}
             </>
           )}
+          {title === "关于与诊断" && <Diagnostics />}
           {title === "命令行" && (
             <div className="prefRow">
               <div>
                 <h3>命令行入口</h3>
                 {state.cli ? (
                   <>
-                    <p>在终端运行以下命令查看帮助。</p>
                     <pre>{'"' + state.cli + '" --help'}</pre>
                     <button disabled={locked} onClick={() => act("enable-cli")}>
                       在 ~/.local/bin 启用命令行入口
@@ -309,9 +309,10 @@ function Models({
                     {c.id === info.id && <small>默认</small>}
                   </h3>
                   <p>
-                    工具{capabilityText(c.tools)} · 图片
-                    {capabilityText(c.vision)}
+                    工具{c.usedTools ? "已调用" : capabilityText(c.tools)} ·
+                    图片{c.usedImage ? "已提交成功" : capabilityText(c.vision)}
                   </p>
+                  <p>最近请求 · {c.lastRequest ?? "本次启动尚无结果"}</p>
                 </div>
                 <div className="connectionActions">
                   <button
@@ -751,10 +752,6 @@ function ModelForm({
             保存后将停用 {removed} 个原模型，相关历史会话需重选模型。
           </p>
         )}
-        <p className="prefNote">
-          {!checked.length && "获取列表后，勾选要在工作台使用的模型。"}
-          系统保护不可用时，密钥仅本次有效。
-        </p>
         {error && <p role="alert">{error}</p>}
         <div className="formActions">
           <button type="button" onClick={cancel}>
@@ -820,7 +817,6 @@ function ModelDialog({
           <Icon name="close" />
         </button>
       </div>
-      <p>勾选要在工作台使用的模型。</p>
       <div className="modelSearch">
         <input
           type="search"
@@ -873,5 +869,96 @@ function ModelDialog({
         </button>
       </div>
     </dialog>
+  );
+}
+
+function Diagnostics() {
+  const [data, setData] = useState<Record<string, string>>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    request("/diagnostics")
+      .then((value) => {
+        if (active) setData(value);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  if (failed)
+    return (
+      <div role="alert">
+        无法读取诊断，请检查本机服务。
+        <button
+          onClick={() => {
+            setFailed(false);
+            retry(attempt + 1);
+          }}
+        >
+          重试
+        </button>
+      </div>
+    );
+  if (!data) return <p>正在读取版本信息…</p>;
+  const preview = JSON.stringify(data, null, 2);
+  function download() {
+    const url = URL.createObjectURL(
+      new Blob([preview], { type: "application/json" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Luban-diagnostics.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  return (
+    <>
+      <div className="prefRow">
+        <div>
+          <h3>Luban {data.Luban}</h3>
+          <p>
+            本机服务{data.本机服务} · 模型{data.模型配置} · 命令行{data.命令行}
+          </p>
+        </div>
+      </div>
+      <p>最近模型请求 · {data.最近模型请求}</p>
+      {data.错误分类 !== "无" && (
+        <p role="alert">
+          {data.错误分类}。
+          {data.错误分类 !== "最近模型请求失败" &&
+            "请检查工作目录和运行中的进程。恢复备份前请退出 Luban，保留原件。"}
+        </p>
+      )}
+      <div className="prefRow">
+        <div className="diagnosticReport">
+          <h3>诊断预览</h3>
+          <pre>{preview}</pre>
+          <button onClick={download}>导出诊断</button>
+        </div>
+      </div>
+      <details className="retention">
+        <summary>升级、卸载与数据保留</summary>
+        <p>
+          升级前停止任务并退出应用，备份应用数据后再覆盖安装。卸载后保留项目和默认工作区中的文件。
+        </p>
+        <p>
+          应用数据位于{" "}
+          {data.系统.startsWith("win32")
+            ? "%APPDATA%\\luban"
+            : "~/Library/Application Support/luban"}
+          。目录配置和会话索引分别存放在 folders.json 和 history.json，会话在
+          sessions，用户技能在 skills，加密连接在 connection.bin 或旧版
+          deepseek.bin。
+        </p>
+        <p>
+          恢复时请先退出应用，保留原件，再将对应的有效 .bak
+          副本复制回原文件名。新版格式请用兼容版本打开。如需彻底清理，请先另存所需资料并核对工作区位置，再手动移除上述应用数据及备份。
+        </p>
+      </details>
+    </>
   );
 }

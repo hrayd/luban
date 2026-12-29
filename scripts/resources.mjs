@@ -106,4 +106,16 @@ function collect(dependencies, root) {
   }
 }
 collect(JSON.parse(readFileSync("package.json")).dependencies, resolve("."));
+notices += "\nSkia\n" + readFileSync("licenses/Skia.txt", "utf8");
+for (const name of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
+  const dir = join("node_modules/pdfjs-dist", name);
+  for (const file of readdirSync(dir).filter((f) => f.startsWith("LICENSE")))
+    notices +=
+      "\npdfjs-dist/" +
+      name +
+      "/" +
+      file +
+      "\n" +
+      readFileSync(join(dir, file), "utf8");
+}
 writeFileSync(join(out, "THIRD-PARTY.txt"), notices);

@@ -1,3 +1,4 @@
+import { officeTools } from "./office/index.js";
 import { constants, accessSync, lstatSync, realpathSync } from "node:fs";
 import { resolve, join, relative, isAbsolute, sep } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -88,10 +89,16 @@ function commandTargets(cwd: string, command: string) {
     resolve(cwd, m[1] ?? m[2] ?? m[0]),
   );
 }
+type Decision = "allowed" | "refused" | "timeout" | "cancelled" | "stopped";
 export class Review {
   pending?: Pending;
-  private settle?: (yes: boolean) => void;
+  private settle?: (decision: Decision) => void;
   private denied = new Set<string>();
+  private protectedFiles = new Set<string>();
+  checkMutation(files: string[]) {
+    if (files.some((f) => this.protectedFiles.has(f)))
+      throw Error("已拒绝，未执行。不能改用其他方式修改同一目标。");
+  }
   private grants = new Map<string, string>();
   private closed = false;
   constructor(
@@ -144,16 +151,16 @@ export class Review {
   }
   close() {
     this.closed = true;
-    this.cancel();
+    this.settle?.("stopped");
   }
 
   decide(id: string, yes: boolean) {
     if (!this.pending || id !== this.pending.id) return false;
-    this.settle?.(yes);
+    this.settle?.(yes ? "allowed" : "refused");
     return true;
   }
   cancel() {
-    this.settle?.(false);
+    this.settle?.("cancelled");
   }
   async ask(
     command: string,
@@ -161,30 +168,51 @@ export class Review {
     signal?: AbortSignal,
     paths: string[] = [],
     key = command,
+    displayTarget?: string,
+    mutationTargets: string[] = [],
   ) {
     const versions = paths.map(stamp);
     if (this.closed) throw Error("已停止，未执行");
     if (this.denied.has(key) || this.pending || signal?.aborted)
       throw Error("操作未获允许");
-    const ok = await new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => this.cancel(), 120000);
+    const decision = await new Promise<Decision>((resolve) => {
+      const timer = setTimeout(() => this.settle?.("timeout"), 120000);
       const cancel = () => this.cancel();
-      this.settle = (yes) => {
+      this.settle = (result) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", cancel);
         this.pending = undefined;
         this.settle = undefined;
-        if (!yes) this.denied.add(key);
-        resolve(yes);
+        if (result !== "allowed") this.denied.add(key);
+        if (result === "refused")
+          for (const f of mutationTargets) this.protectedFiles.add(f);
+        resolve(result);
         this.notify();
       };
-      this.pending = { id: randomUUID(), command, reason };
+      this.pending = {
+        id: randomUUID(),
+        command,
+        reason,
+        target: displayTarget,
+      };
       signal?.addEventListener("abort", cancel, { once: true });
       this.notify();
     });
-    if (ok && paths.some((path, i) => stamp(path) !== versions[i]))
+    if (
+      decision === "allowed" &&
+      paths.some((path, i) => stamp(path) !== versions[i])
+    )
       throw Error("目标已变化，未执行，请重新核对。");
-    if (!ok) throw Error("已拒绝或确认失效，禁止重试同一操作");
+    if (decision !== "allowed") {
+      const reason = {
+        refused: "已拒绝",
+        timeout: "确认超时",
+        cancelled: "已取消",
+        stopped: "已停止",
+      }[decision];
+      throw Error(reason + "，未执行。禁止重试同一操作。");
+    }
+    if (this.closed || signal?.aborted) throw Error("已停止，未执行");
   }
 }
 export function tools(
@@ -192,6 +220,7 @@ export function tools(
   review: Review,
   skills: { baseDir: string; filePath: string }[] = [],
   selected?: string,
+  vision=false,
 ) {
   const opened = new Set(selected ? [selected] : []);
   function readPath(path: string) {
@@ -228,29 +257,49 @@ export function tools(
           shellPath: "/bin/bash",
         }),
   ];
-  return (definitions as unknown as ToolDefinition[]).map(
+  const native=(definitions as unknown as ToolDefinition[]).map(
     (tool): ToolDefinition => ({
       ...tool,
       async execute(id, input, signal, update, ctx) {
         check();
+        let approved = false;
         const params = input as { command?: string; path?: string };
         if (tool.name === "bash" || tool.name === "powershell") {
           const command = params.command!,
             reason = risk(command);
+          if (reason) review.checkMutation(commandTargets(cwd, command));
           if (reason && !review.authorized(cwd, command)) {
             const paths = commandTargets(cwd, command);
-            const names = deletion(command);
+            // Use quoted literals for display and denial matching only, never for pre-approval.
+            const literal =
+              /^(?:rm|Remove-Item|unlink)\s+(?:(?:-[firv]+|-Force|-LiteralPath|--)\s+)*(?:"([^"\n$`]+)"|'([^'\n]+)'|([\p{L}\p{N}_.\/-]+))$/iu.exec(
+                command.trim(),
+              );
+            const names = literal
+              ? [literal[1] ?? literal[2] ?? literal[3]]
+              : deletion(command);
             const key = names
               ? "delete:" +
                 JSON.stringify(names.map((n) => resolve(cwd, n)).sort())
               : command;
-            await review.ask(command, reason, signal, paths, key);
+            await review.ask(
+              command,
+              reason,
+              signal,
+              paths,
+              key,
+              names?.map((n) => relative(cwd, resolve(cwd, n))).join("、"),
+              names?.map((n) => resolve(cwd, n)),
+            );
+            approved = true;
           }
         } else {
           const path =
             tool.name === "read"
               ? readPath(params.path ?? ".")
               : target(cwd, params.path ?? ".", tool.name === "write");
+          if (["write", "edit"].includes(tool.name))
+            review.checkMutation([path]);
           if (
             ["write", "edit"].includes(tool.name) &&
             /(^|[\\/])(\.git|\.github|\.vscode|\.env|package\.json|\.bashrc|\.zshrc)([\\/]|$)/i.test(
@@ -262,7 +311,11 @@ export function tools(
               "可能改变项目启动配置或后续脚本行为。",
               signal,
               [path],
+              undefined,
+              relative(cwd, path),
+              [path],
             );
+            approved = true;
             target(cwd, path, tool.name === "write");
           }
           const bin =
@@ -286,6 +339,7 @@ export function tools(
         signal?.throwIfAborted();
         check();
         const result = await tool.execute(id, input, signal, update, ctx);
+        if (approved) result.details = { ...(result.details as object), approved: true };
         const meta = result.structuredContent as
           { exit_code?: number; truncated?: boolean } | undefined;
         if (meta && typeof meta.exit_code === "number")
@@ -298,4 +352,5 @@ export function tools(
       },
     }),
   );
+  return [...native,...officeTools(check,review,vision)] as ToolDefinition[];
 }

@@ -149,23 +149,63 @@ function resolve(c: BoundConfig): Builtin | undefined {
     maxTokens: c.output ?? 8192,
   };
 }
+import { failures, type Failure } from "./outcome.js";
 export class Link {
+  private results = new Map<
+    Saved,
+    { error?: Failure; tools: boolean; image: boolean }
+  >();
+  get lastRequest() {
+    const last = [...this.results.values()].at(-1);
+    return last?.error ? failures[last.error] : last ? "成功" : undefined;
+  }
+  observe(id: string) {
+    const saved = this.find(id);
+    return (error?: Failure, tools = false, image = false) => {
+      if (!saved || !this.list.includes(saved)) return;
+      const prev = this.results.get(saved);
+      this.results.delete(saved);
+      this.results.set(saved, {
+        error,
+        tools: tools || !!prev?.tools,
+        image: image || !!prev?.image,
+      });
+    };
+  }
   private list: Saved[] = [];
   private selected = "";
   private persistent = false;
+  warning = "";
   constructor(
     raw: string,
     private save: (key: string) => Promise<boolean>,
   ) {
     if (!raw) return;
-    const parsed = raw.startsWith("{")
-      ? JSON.parse(raw)
-      : {
-          key: raw,
-          model: model.id,
-          provider: model.provider,
-          baseUrl: model.baseUrl,
-        };
+    try {
+      this.restore(raw);
+    } catch {
+      this.list = [];
+      this.selected = "";
+      this.warning =
+        "模型配置不兼容，已停止保存。请退出后使用兼容版本或恢复有效备份。";
+    }
+  }
+  private restore(raw: string) {
+    const parsed =
+      raw.trimStart().startsWith("{") || raw.trimStart().startsWith("[")
+        ? JSON.parse(raw)
+        : {
+            key: raw,
+            model: model.id,
+            provider: model.provider,
+            baseUrl: model.baseUrl,
+          };
+    if (
+      Array.isArray(parsed) ||
+      "version" in parsed ||
+      "schemaVersion" in parsed
+    )
+      throw Error();
     const { key, ...legacy } = parsed;
     const saved: Saved[] = parsed.accounts
       ? parsed.accounts.flatMap((account: Account) =>
@@ -183,7 +223,22 @@ export class Link {
             return { ...s, config, group: s.id };
           },
         );
-    this.list = saved.filter((s) => s.key && resolve(s.config));
+    if (
+      !saved.every(
+        (s) =>
+          typeof s.id === "string" &&
+          s.id &&
+          typeof s.group === "string" &&
+          s.group &&
+          typeof s.key === "string" &&
+          s.key &&
+          resolve(s.config),
+      ) ||
+      new Set(saved.map((s) => s.id)).size !== saved.length ||
+      (parsed.selected && !saved.some((s) => s.id === parsed.selected))
+    )
+      throw Error();
+    this.list = saved;
     this.selected = parsed.selected ?? this.list[0]?.id ?? "";
     this.persistent = true;
   }
@@ -198,15 +253,26 @@ export class Link {
     return this.find(id)?.key ?? "";
   }
   status(): Connection {
-    const choices = this.list.map(({ id, group, config: c }) => ({
-      ...describe(this.current(id)),
-      id,
-      group,
-      provider: c.name || describe(this.current(id)).provider,
-      tools: c.tools,
-      api: c.api,
-      vision: c.api ? c.vision : this.current(id).input.includes("image"),
-    }));
+    const choices = this.list.map((saved) => {
+      const { id, group, config: c } = saved,
+        last = this.results.get(saved);
+      return {
+        lastRequest: last?.error
+          ? failures[last.error]
+          : last
+            ? "成功"
+            : undefined,
+        usedTools: last?.tools,
+        usedImage: last?.image,
+        ...describe(this.current(id)),
+        id,
+        group,
+        provider: c.name || describe(this.current(id)).provider,
+        tools: c.tools,
+        api: c.api,
+        vision: c.api ? c.vision : this.current(id).input.includes("image"),
+      };
+    });
     return {
       ...(choices.find((s) => s.id === this.selected) ?? describe(model)),
       choices,
@@ -215,6 +281,7 @@ export class Link {
     };
   }
   private async commit(list: Saved[], selected: string) {
+    if (this.warning) return this.warning;
     try {
       const accounts = new Map<string, Account>();
       for (const { id, group, key, config } of list) {
@@ -228,6 +295,8 @@ export class Link {
       if (!persistent && this.persistent && list.length <= this.list.length)
         return "系统凭据保护不可用，原连接未更改";
       this.persistent = persistent;
+      for (const saved of this.results.keys())
+        if (!list.includes(saved)) this.results.delete(saved);
       this.list = list;
       this.selected = selected;
       return "";

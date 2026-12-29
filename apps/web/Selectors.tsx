@@ -1,3 +1,4 @@
+import { projectName } from "./project-name.js";
 import { useState, useId, useEffect, useRef, type ReactNode } from "react";
 import type { Connection, Preset } from "../../packages/protocol/index.js";
 import { Icon } from "./Icon.js";
@@ -101,7 +102,9 @@ export function Workspace({
 }) {
   const [query, filter] = useState("");
   const matches = projects.filter((f) =>
-    basename(f.cwd).toLowerCase().includes(query.trim().toLowerCase()),
+    projectName(f.cwd, projects)
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   return (
     <div className="workspaceBar">
@@ -115,7 +118,7 @@ export function Workspace({
               ? bound
                 ? "不在项目中工作"
                 : "选择项目"
-              : basename(cwd)
+              : projectName(cwd, projects)
         }
         title={cwd}
         onClose={() => filter("")}
@@ -146,7 +149,7 @@ export function Workspace({
                   onClick={() => home(f)}
                 >
                   <Icon name="folder" />
-                  <span>{basename(f.cwd)}</span>
+                  <span>{projectName(f.cwd, projects)}</span>
                   {!independent && cwd === f.cwd && <Icon name="check" />}
                 </button>
               ))}
