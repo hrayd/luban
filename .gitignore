@@ -14,3 +14,9 @@ Desktop.ini
 # Local application data and diagnostics
 .luban/
 *.log
+
+node_modules/
+dist/
+release/
+test-results/
+playwright-report/
