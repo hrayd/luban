@@ -165,7 +165,16 @@ export function tools(check: () => string, review: Review) {
         }
         signal?.throwIfAborted();
         check();
-        return tool.execute(id, input, signal, update, ctx);
+        const result = await tool.execute(id, input, signal, update, ctx);
+        const meta = result.structuredContent as
+          { exit_code?: number; truncated?: boolean } | undefined;
+        if (meta && typeof meta.exit_code === "number")
+          result.details = {
+            ...(result.details as object),
+            exit: meta.exit_code,
+            truncated: meta.truncated,
+          };
+        return result;
       },
     }),
   );

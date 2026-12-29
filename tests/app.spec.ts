@@ -46,6 +46,14 @@ test("desktop and browser share one Pi run", async () => {
     const desktop = await app.firstWindow();
 
     await expect(desktop.getByText("今天想完成什么？")).toBeVisible();
+    await desktop
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "会议.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("虚构会议"),
+      });
+    await expect(desktop.locator("textarea")).toHaveValue(/会议.txt/);
     await desktop.locator("textarea").fill("整理会议");
     await desktop.getByRole("button", { name: "先连接模型" }).click();
     const key = desktop.getByLabel("API Key");
@@ -58,6 +66,9 @@ test("desktop and browser share one Pi run", async () => {
     await expect(desktop.locator("textarea")).toHaveValue("整理会议");
     await desktop.getByRole("button", { name: "发送" }).click();
     await expect(desktop.getByText("纪要已生成")).toBeVisible();
+    await expect(desktop.locator("article table")).toBeVisible();
+    await expect(desktop.locator("article img, article script")).toHaveCount(0);
+    expect(await desktop.evaluate(() => window.executed)).toBeUndefined();
     await desktop.getByText("打开所在文件夹").click();
     await expect.poll(() => app.evaluate(() => global.opened)).toBeTruthy();
     const cwd = await app.evaluate(() => global.opened);

@@ -5,11 +5,21 @@ export type Entry = {
   title: string;
   interrupted: boolean;
 };
-export type Line = { role: string; text: string };
+export type Line = {
+  role: string;
+  text: string;
+  tool?: string;
+  input?: string;
+  file?: string;
+  diff?: string;
+  exit?: number;
+  truncated?: boolean;
+};
 export type Pending = { id: string; command: string; reason: string };
 export type View = Entry & {
   unavailable: boolean;
   messages: Line[];
+  activity?: string;
   running: boolean;
   pending?: Pending;
   error?: string;

@@ -125,6 +125,11 @@ export class Folders {
       recent: this.prefs.recent.filter((r) => r.id !== id),
     });
   }
+  draft(cwd: string) {
+    const item = { id: randomUUID(), identity: identity(cwd), cwd };
+    this.drafts.set(item.id, item);
+    return { id: item.id, cwd };
+  }
   resolve(project?: string, expected?: string) {
     if (project) {
       const item =

@@ -1,4 +1,5 @@
 import { connect, request, subscribe } from "./client.js";
+import { Message } from "./Message.js";
 import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
@@ -40,6 +41,8 @@ function Desk() {
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
   const [project, choose] = useState<{ id: string; cwd: string }>();
+  const [prepared, prepare] = useState<{ id: string; cwd: string }>();
+  const picker = useRef<HTMLInputElement>(null);
   const [filter, filterBy] = useState("");
   const options = useRef<HTMLDialogElement>(null);
   const [collapsed, collapse] = useState(false);
@@ -68,6 +71,40 @@ function Desk() {
     show(false);
     select("");
   }
+  const folder = project ?? prepared;
+  async function add(file: File) {
+    wait(true);
+    try {
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(await file.arrayBuffer());
+      } catch {
+        throw Error("请添加 UTF-8 文本文件，或粘贴文字。");
+      }
+      const result = await request("/import", {
+        id: v?.id,
+        project: folder?.id,
+        parent: state!.parent,
+        name: file.name,
+        text,
+      });
+      if (result.folder) prepare(result.folder);
+      type(draft + (draft ? "\n" : "") + "材料：" + result.name + "\n");
+      set({
+        error:
+          result.name !== file.name
+            ? "已另存为 " + result.name + "，原件保留。"
+            : "",
+      });
+    } catch (e) {
+      set({ error: String(e) });
+    } finally {
+      wait(false);
+    }
+  }
   async function act(url: string, data: object = {}) {
     wait(true);
     set({ error: "" });
@@ -80,6 +117,7 @@ function Desk() {
         type("");
         home();
       } else if (url === "send") {
+        if (!v && !project) prepare(undefined);
         type("");
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
@@ -300,9 +338,11 @@ function Desk() {
                 </div>
               ) : (
                 v.messages.map((m, i) => (
-                  <div className={m.role === "你" ? "line me" : "line"} key={i}>
-                    <pre>{m.text}</pre>
-                  </div>
+                  <Message
+                    line={m}
+                    key={i}
+                    open={(path) => act("open", { path })}
+                  />
                 ))
               )}
               {v?.interrupted && (
@@ -328,7 +368,12 @@ function Desk() {
                   </button>
                 </div>
               )}
-              {v && <button onClick={() => act("open")}>打开所在文件夹</button>}
+              {v && (
+                <button disabled={v.unavailable} onClick={() => act("open")}>
+                  打开工作目录
+                </button>
+              )}
+              {v?.running && <span>{v.activity || "正在准备…"}</span>}
               <div className="composer">
                 <textarea
                   disabled={busy}
@@ -337,9 +382,29 @@ function Desk() {
                   onChange={(e) => type(e.target.value)}
                 />
                 <div>
+                  <input
+                    hidden
+                    ref={picker}
+                    type="file"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) void add(f);
+                    }}
+                  />
+                  {!v?.running && (
+                    <button
+                      disabled={busy || offline || v?.unavailable}
+                      aria-label="添加材料"
+                      title="复制 UTF-8 文本材料，重名时另存"
+                      onClick={() => picker.current?.click()}
+                    >
+                      ＋
+                    </button>
+                  )}
                   <span className="path">
                     {v?.cwd ??
-                      project?.cwd ??
+                      folder?.cwd ??
                       state.parent + " / 待创建独立目录"}
                   </span>
                   <button onClick={() => show(true)}>
@@ -365,7 +430,7 @@ function Desk() {
                           ? act("send", {
                               text: draft,
                               model: c.model,
-                              project: v ? undefined : project?.id,
+                              project: v ? undefined : folder?.id,
                               parent: state.parent,
                             })
                           : show(true)

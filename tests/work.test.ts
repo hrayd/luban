@@ -159,3 +159,62 @@ test("independent project history and safe deletion, damaged indexes remain inta
     expect(readFileSync(file, "utf8")).toBe("{broken");
   }
 });
+test("UTF8 imports, native diff, exit code, truncation and moved results", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-"));
+  const w = new Work(data, join(data, "parent"), () => {});
+  const original = w.importText({ name: "清单.csv", text: "组,状态\n甲,待定" });
+  const project = original.folder!.id;
+  const duplicate = w.importText({ name: "清单.csv", text: "乙", project });
+  expect(duplicate.name).toBe("清单 (1).csv");
+  expect(() =>
+    w.importText({ name: "../原件.txt", text: "无", project }),
+  ).toThrow();
+  expect(() =>
+    w.importText({ name: "表格.xlsx", text: "无", project }),
+  ).toThrow();
+  const shell = process.platform === "win32" ? "powershell" : "bash";
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        answer(
+          "",
+          { path: "清单.csv", edits: [{ oldText: "待定", newText: "完成" }] },
+          "edit",
+        ),
+      )
+      .mockResolvedValueOnce(
+        answer(
+          "",
+          {
+            command:
+              shell === "bash" ? "seq 1 5000; exit 7" : "1..5000; exit 7",
+          },
+          shell,
+        ),
+      )
+      .mockResolvedValueOnce(answer("结束")),
+  );
+  const id = w.start("改写清单", "fake", undefined, undefined, project);
+  await vi.waitFor(() => expect(w.view(id).running).toBe(false), {
+    timeout: 6000,
+  });
+  const view = w.view(id);
+  expect(view.messages.find((m) => m.diff)?.diff).toContain("完成");
+  expect(view.messages.find((m) => m.tool === shell)).toMatchObject({
+    exit: 7,
+    truncated: true,
+    role: "工具失败",
+  });
+  expect(readFileSync(join(view.cwd, "清单.csv"), "utf8")).toBe(
+    "组,状态\n甲,完成",
+  );
+  expect(readFileSync(join(view.cwd, duplicate.name), "utf8")).toBe("乙");
+  expect(w.locate(id, "清单.csv")).toBe(view.cwd);
+  (await import("node:fs")).renameSync(
+    join(view.cwd, "清单.csv"),
+    join(view.cwd, "新.csv"),
+  );
+  expect(() => w.locate(id, "清单.csv")).toThrow("重新定位");
+}, 10000);

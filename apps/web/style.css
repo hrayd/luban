@@ -269,3 +269,61 @@ aside input {
   background: transparent;
   border: none;
 }
+input[hidden] {
+  display: none;
+}
+.tool pre,
+.markdown pre {
+  padding: 12px;
+  background: var(--side);
+  border-radius: 10px;
+  font: 13px/1.65 monospace;
+}
+.tool summary {
+  padding-left: 0;
+}
+.markdown :is(h1, h2, h3) {
+  font-size: 1.18em;
+  font-weight: 600;
+  display: block;
+  margin: 14px 0 6px;
+  padding: 0;
+}
+.markdown ul,
+.markdown ol {
+  list-style: revert;
+  padding-left: 1.6em;
+}
+.markdown p {
+  margin: 8px 0;
+}
+.markdown strong {
+  display: inline;
+  background: none;
+  color: inherit;
+  font-weight: 650;
+  padding: 0;
+}
+.markdown table {
+  width: 100%;
+  margin: 12px 0;
+}
+.markdown th,
+.markdown td {
+  border-bottom: 1px solid var(--line);
+  padding: 7px;
+  text-align: left;
+}
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  margin: 10px 0;
+}
+.result button {
+  flex: none;
+}

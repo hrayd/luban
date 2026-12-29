@@ -185,10 +185,17 @@ export async function listen(
       return {};
     },
   );
-  api.post<{ Body: { id: string } }>("/api/open", async ({ body }) => {
-    if (work) options?.open(work.directory(body.id));
-    return {};
-  });
+  api.post<{ Body: Parameters<Work["importText"]>[0] }>(
+    "/api/import",
+    async ({ body }) => work?.importText(body),
+  );
+  api.post<{ Body: { id: string; path?: string } }>(
+    "/api/open",
+    async ({ body }) => {
+      if (work) options?.open(work.locate(body.id, body.path));
+      return {};
+    },
+  );
   api.get("/api/events", (req, res) => {
     res.hijack();
     const out = res.raw;

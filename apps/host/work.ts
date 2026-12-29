@@ -1,13 +1,14 @@
-import { Review, tools } from "./tools.js";
+import { Review, tools, target } from "./tools.js";
 import { Folders, verify, identity, Notice, atomic } from "./folders.js";
 import {
+  writeFileSync,
   unlinkSync,
   lstatSync,
   existsSync,
   mkdirSync,
   readFileSync,
 } from "node:fs";
-import { join, dirname, isAbsolute } from "node:path";
+import { join, dirname, isAbsolute, relative, extname } from "node:path";
 import {
   createAgentSession,
   createExtensionRuntime,
@@ -44,34 +45,64 @@ type RecordInfo = Entry & {
   identity: string;
   file: string;
 };
-function project(messages: AgentSession["messages"]): Line[] {
+function project(messages: AgentSession["messages"], cwd: string): Line[] {
   const lines: Line[] = [];
+  const calls = new Map<
+    string,
+    { path?: string; command?: string; pattern?: string }
+  >();
   for (const m of messages) {
     if (m.role !== "user" && m.role !== "assistant" && m.role !== "toolResult")
       continue;
+    if (m.role === "assistant")
+      for (const c of m.content)
+        if (c.type === "toolCall") calls.set(c.id, c.arguments);
     const text =
       typeof m.content === "string"
         ? m.content
-        : m.content
-            .map((c) =>
-              c.type === "text"
-                ? c.text
-                : c.type === "toolCall"
-                  ? c.name + " " + JSON.stringify(c.arguments)
-                  : "",
-            )
-            .join("");
-    if (m.role === "toolResult")
-      lines.push({
-        role: m.isError ? "工具失败" : "工具结果",
-        text: m.toolName + " · " + text,
-      });
-    else if (text)
-      lines.push({ role: m.role === "user" ? "你" : "Luban", text });
+        : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+    if (m.role !== "toolResult") {
+      if (text) lines.push({ role: m.role === "user" ? "你" : "Luban", text });
+      continue;
+    }
+    const args = calls.get(m.toolCallId);
+    const path =
+      typeof args?.path === "string"
+        ? isAbsolute(args.path)
+          ? relative(cwd, args.path)
+          : args.path
+        : undefined;
+    const d = m.details as
+      | {
+          diff?: string;
+          exit?: number;
+          truncated?: boolean;
+          truncation?: { truncated?: boolean };
+        }
+      | undefined;
+    const skipped =
+      /未获允许|拒绝或确认失效|不可执行|工作区外|链接不可用|目标已变化|未执行/.test(
+        text,
+      );
+    lines.push({
+      role: m.isError ? (skipped ? "工具未执行" : "工具失败") : "工具结果",
+      tool: m.toolName,
+      input: [args?.command, path, args?.pattern].filter(Boolean).join(" "),
+      text: m.toolName + " · " + text,
+      diff: d?.diff,
+      exit: d?.exit,
+      truncated:
+        d?.truncated ||
+        d?.truncation?.truncated ||
+        /\[Showing (?:lines|last)|truncated/i.test(text),
+      file:
+        !m.isError && ["write", "edit"].includes(m.toolName) ? path : undefined,
+    });
   }
   return lines;
 }
 type Run = {
+  activity?: string;
   review: Review;
   session?: AgentSession;
   stopped: boolean;
@@ -188,13 +219,62 @@ export class Work {
   directory(id: string) {
     return verify(this.lookup(id));
   }
+  importText(body: {
+    id?: string;
+    project?: string;
+    parent?: string;
+    name: string;
+    text: string;
+  }) {
+    const { name, text, id, project, parent } = body;
+    if (
+      typeof name !== "string" ||
+      typeof text !== "string" ||
+      /[\\/:*?"<>|\x00-\x1f]/.test(name) ||
+      !/^.+\.(txt|md|markdown|csv|ts|tsx|js|jsx|json|py|css|html|log|yaml|yml|xml|sql|java|go|rs|c|h|cpp|sh)$/i.test(
+        name,
+      ) ||
+      text.includes("\0")
+    )
+      throw new Notice(
+        "请使用 UTF-8 文本、Markdown、CSV 或源码。其他格式请粘贴文字。",
+      );
+    const cwd = id ? this.directory(id) : this.folders.resolve(project, parent);
+    const ext = extname(name);
+    for (let n = 0; n < 1000; n++) {
+      const copy = n ? name.slice(0, -ext.length) + " (" + n + ")" + ext : name;
+      try {
+        writeFileSync(join(cwd, copy), text, { flag: "wx", mode: 0o600 });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
+        throw e;
+      }
+      return {
+        name: copy,
+        folder: !id && !project ? this.folders.draft(cwd) : undefined,
+      };
+    }
+    throw new Notice("重名文件过多，请重命名后重试。");
+  }
+  locate(id: string, path?: string) {
+    const cwd = this.directory(id);
+    if (!path) return cwd;
+    try {
+      const file = target(cwd, path);
+      if (lstatSync(file).isFile()) return dirname(file);
+    } catch {}
+    throw new Notice("成果已移动或无法访问，请打开工作目录重新定位。");
+  }
   view(id: string): View {
     const item = this.lookup(id),
       run = this.active.get(id);
     const messages =
       run?.messages ??
       (existsSync(item.file)
-        ? project(SessionManager.open(item.file).buildSessionContext().messages)
+        ? project(
+            SessionManager.open(item.file).buildSessionContext().messages,
+            item.cwd,
+          )
         : []);
     return {
       ...this.history().find((e) => e.id === id)!,
@@ -207,6 +287,7 @@ export class Work {
         }
       })(),
       messages,
+      activity: run?.activity,
       pending: run?.review.pending,
       running: !!run,
       error: this.errors.get(id),
@@ -262,7 +343,7 @@ export class Work {
       review: new Review(this.notify),
       stopped: false,
       messages: [
-        ...project(manager.buildSessionContext().messages),
+        ...project(manager.buildSessionContext().messages, item.cwd),
         { role: "你", text },
       ],
     };
@@ -308,9 +389,16 @@ export class Work {
           event.type === "message_end" ||
           event.type === "tool_execution_start"
         ) {
-          run.messages = project(session.messages);
+          run.activity =
+            event.type === "tool_execution_start"
+              ? "正在执行 " +
+                event.toolName +
+                " · " +
+                (event.args?.path ?? event.args?.command ?? "")
+              : "正在生成回复";
+          run.messages = project(session.messages, item.cwd);
           if (event.type === "message_update")
-            run.messages.push(...project([event.message]));
+            run.messages.push(...project([event.message], item.cwd));
           this.notify();
         }
       });

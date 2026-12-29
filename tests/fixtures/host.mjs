@@ -15,7 +15,10 @@ globalThis.fetch = async (url, options) => {
   counter++;
   if (counter === 1)
     return answer("", { path: "会议纪要.md", content: "绿组待确认" });
-  if (counter === 2) return answer("纪要已生成");
+  if (counter === 2)
+    return answer(
+      "**纪要已生成**\n\n|组|状态|\n|---|---|\n|甲|待定|\n\n![图](https://example.invalid/image)\n\n<script>window.executed=true</script>",
+    );
   if (counter === 3)
     return answer(
       "",
