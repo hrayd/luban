@@ -549,12 +549,6 @@ aside > button svg,
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.composer .skill {
-  width: 66px;
-  border: 0;
-  padding: 5px;
-  font-size: 12px;
-}
 
 .composer textarea {
   font-size: 15px;
@@ -690,10 +684,6 @@ aside > button svg,
   white-space: nowrap;
   flex: none;
 }
-.toolbar .skill {
-  flex: none;
-  font-size: 13px;
-}
 .shade {
   display: none;
 }
@@ -701,9 +691,6 @@ aside > button svg,
   .toolbar > button,
   .model {
     padding-inline: 5px;
-  }
-  .toolbar .skill {
-    width: 56px;
   }
   .toolbar {
     font-size: 11px;
@@ -889,4 +876,104 @@ aside .recent {
 }
 .sessionActions button[type="submit"]:hover {
   opacity: 0.85;
+}
+
+.composer {
+  anchor-name: --composer;
+}
+.composer .commandList {
+  position: fixed;
+  position-anchor: --composer;
+  inset: auto auto calc(anchor(top) + 6px) anchor(left);
+  margin: 0;
+  width: min(420px, anchor-size(width));
+  max-height: min(320px, 45dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 6px 24px #0002;
+  border-radius: 14px;
+  padding: 5px;
+}
+.composer .commandList:not(:popover-open) {
+  display: none;
+}
+.composer .commandList:popover-open {
+  display: block;
+}
+.commandList button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  font-size: 14px;
+  text-align: left;
+}
+.commandList button[aria-selected="true"],
+.modeTags button {
+  background: var(--active);
+}
+.commandList button:disabled {
+  opacity: 0.45;
+}
+.commandList span,
+.commandList small,
+.modeTags button {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commandList small {
+  max-width: min(42cqw, 184px);
+  font-size: 12px;
+  color: var(--muted);
+}
+.commandList p {
+  padding: 0 10px;
+  color: var(--muted);
+}
+.modeTags button {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.composer .referenceList {
+  width: anchor-size(width);
+  padding: 5px 7px 7px;
+}
+.referenceHead,
+.referenceGroup {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 11px;
+}
+.referenceHead {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.referenceHead span {
+  flex: 1;
+}
+.referenceHead button {
+  display: flex;
+  width: auto;
+  padding: 3px;
+  font-size: 12px;
+}
+.referenceGroup {
+  margin-top: 3px;
+}
+.referenceList button[role="option"] {
+  padding: 8px 11px;
+  gap: 7px;
+  border-radius: 9px;
+}
+.referenceList button small svg {
+  vertical-align: middle;
 }

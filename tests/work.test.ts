@@ -295,3 +295,37 @@ test.skipIf(process.platform === "win32")(
   },
   10000,
 );
+
+test("composer restrictions reach Pi and protect files", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-mode-"));
+  const work = new Work(data, join(data, "sample"), () => {});
+  for (const mode of [
+    { plan: true, goal: "核对清单" },
+    { permission: "read" },
+    { permission: "none" },
+  ] as const) {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        answer("", { path: "blocked.md", content: "sample" }),
+      )
+      .mockResolvedValue(answer("结束"));
+    vi.stubGlobal("fetch", fetcher);
+    const id = work.start("整理", "fake", undefined, undefined, undefined, {
+      mode,
+    });
+    await vi.waitFor(() => expect(work.view(id).running).toBe(false), {
+      timeout: 4000,
+    });
+    const body = JSON.parse(fetcher.mock.calls[0][1].body);
+    if ("plan" in mode) expect(JSON.stringify(body)).toMatch(/Plan.*核对清单/);
+    expect(
+      (body.tools ?? []).map((t: any) => t.name ?? t.function.name).sort(),
+    ).toEqual(
+      "permission" in mode && mode.permission === "none"
+        ? []
+        : ["find", "grep", "ls", "read"],
+    );
+    expect(existsSync(join(work.view(id).cwd, "blocked.md"))).toBe(false);
+  }
+});

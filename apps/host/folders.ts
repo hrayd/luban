@@ -196,6 +196,17 @@ export class Folders {
     this.drafts.set(item.id, item);
     return { id: item.id, cwd };
   }
+  existingDefault(expected?: string) {
+    if (this.warning || expected !== this.parent)
+      throw new Notice("请核对默认工作区位置");
+    if (this.prefs.parent) verify(this.prefs.parent);
+    if (!existsSync(this.parent)) return;
+    const cwd = join(realpathSync(this.parent), defaultFolder);
+    const saved = this.prefs.defaults?.find((item) => item.cwd === cwd);
+    if (saved) return verify(saved);
+    if (existsSync(cwd))
+      return this.resolve(undefined, expected, defaultFolder);
+  }
   resolve(project?: string, expected?: string, preview?: string) {
     if (project) {
       const item =

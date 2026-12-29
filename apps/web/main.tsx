@@ -1,3 +1,5 @@
+import { CommandInput } from "./CommandInput.js";
+import type { ComposerMode } from "../../packages/protocol/index.js";
 import { defaultFolder as preview } from "../default-folder.js";
 import { connect, request, subscribe } from "./client.js";
 import { basename, Workspace, ModelPicker } from "./Selectors.js";
@@ -90,6 +92,12 @@ function Desk() {
   const draftKey = state?.view?.id ?? project?.id ?? "";
   const [pictures, attach] = useState<Record<string, Picture | undefined>>({});
   const picture = pictures[draftKey];
+  const [modes, setModes] = useState<Record<string, ComposerMode>>({});
+  const mode = modes[draftKey] ?? {};
+  function updateMode(next: ComposerMode) {
+    setModes((old) => ({ ...old, [draftKey]: next }));
+  }
+
   const [submitted, remember] = useState<
     Record<string, { text: string; picture?: Picture }>
   >({});
@@ -135,10 +143,21 @@ function Desk() {
       (basename(cwd) === preview ||
         /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd)))
     : !project;
+
   const firstUse = !state.history.some((h) => h.cwd === cwd);
   const composing = !!draft.trim() || !!picture;
   const showTrust = !v && firstUse && !project && (composing || !!prepared);
 
+  function compact() {
+    if (v)
+      void act("compact", {
+        compact: true,
+        text: "",
+        model: c.model,
+        connectionId: c.id,
+        previous: v.connectionId,
+      });
+  }
   async function add(file: File) {
     wait(true);
     try {
@@ -230,6 +249,8 @@ function Desk() {
           set({ error: "Pi 已接收，实际处理以会话消息为准。" });
       } else if (url === "send") {
         remember((old) => ({ ...old, [result.id]: { text: draft, picture } }));
+        if (!v)
+          setModes((old) => ({ ...old, [draftKey]: {}, [result.id]: mode }));
         clearSent();
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
@@ -341,15 +362,7 @@ function Desk() {
               view={v}
               disabled={busy || offline}
               canCompact={!v.unavailable && !!selected && !switching}
-              compact={() =>
-                act("compact", {
-                  compact: true,
-                  text: "",
-                  model: c.model,
-                  connectionId: c.id,
-                  previous: v.connectionId,
-                })
-              }
+              compact={compact}
               rename={(title) => act("history", { action: "rename", title })}
               remove={() => act("history", { action: "delete" })}
             />
@@ -513,32 +526,46 @@ function Desk() {
                 </button>
               </div>
             )}
-            <textarea
-              onKeyDown={(e) => {
-                if (
-                  e.key !== "Enter" ||
-                  e.shiftKey ||
-                  e.nativeEvent.isComposing ||
-                  e.nativeEvent.keyCode === 229 ||
-                  !sendButton.current
-                ) return;
-                e.preventDefault();
-                if (!e.repeat) sendButton.current.click();
-              }}
-              onPaste={(e) => {
-                const file = e.clipboardData.files[0];
-                if (file) {
-                  e.preventDefault();
-                  if (v?.running) set({ error: "运行中仅支持补充文字" });
-                  else void add(file);
-                }
-              }}
-              disabled={busy}
-              placeholder="输入要求或粘贴材料…"
+            <CommandInput
+              key={draftKey + "|" + cwd}
+              state={state}
+              cwd={cwd}
+              project={folder?.id}
               value={draft}
-              onChange={(e) => type(e.target.value)}
-            />
-            <div className="toolbar">
+              change={type}
+              mode={mode}
+              update={updateMode}
+              busy={busy}
+              disabled={
+                !!(
+                  busy ||
+                  offline ||
+                  v?.unavailable ||
+                  current !== (v?.id ?? "")
+                )
+              }
+              compact={
+                v &&
+                !busy &&
+                !offline &&
+                !v.running &&
+                !v.unavailable &&
+                selected &&
+                !switching
+                  ? compact
+                  : undefined
+              }
+              model={chosen}
+              select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
+              settings={() => settingsPage(true)}
+              file={() => picker.current?.click()}
+              paste={(file) => {
+                if (v?.running) set({ error: "运行中仅支持补充文字" });
+                else void add(file);
+              }}
+              send={() => sendButton.current?.click()}
+              skills={library.skills}
+            >
               <input
                 hidden
                 ref={picker}
@@ -549,45 +576,6 @@ function Desk() {
                   if (f) void add(f);
                 }}
               />
-              {!v?.running && (
-                <button
-                  disabled={
-                    busy ||
-                    offline ||
-                    v?.unavailable ||
-                    current !== (v?.id ?? "")
-                  }
-                  aria-label="添加材料"
-                  title="添加 PNG、JPEG 或复制 UTF-8 文本材料"
-                  onClick={() => picker.current?.click()}
-                >
-                  <Icon name="plus" />
-                </button>
-              )}
-              {!v?.running && library.skills.length > 0 && (
-                <select
-                  className="skill"
-                  aria-label="选用技能"
-                  value=""
-                  onChange={(e) =>
-                    type(
-                      "/skill:" +
-                        e.target.value +
-                        " " +
-                        draft.replace(/^\/skill:\S+\s*/, ""),
-                    )
-                  }
-                >
-                  <option disabled value="">
-                    技能
-                  </option>
-                  {library.skills.map((s) => (
-                    <option key={s.name} value={s.name}>
-                      {s.name} · {s.description}
-                    </option>
-                  ))}
-                </select>
-              )}
               {v && <ContextMeter view={v} offline={offline} />}
               <ModelPicker
                 info={info}
@@ -648,6 +636,7 @@ function Desk() {
                   }
                   onClick={() =>
                     act("send", {
+                      mode,
                       text: draft,
                       image: picture,
                       model: c.model,
@@ -662,7 +651,7 @@ function Desk() {
                   <Icon name="up" />
                 </button>
               )}
-            </div>
+            </CommandInput>
           </div>
         </footer>
       </section>

@@ -1,5 +1,5 @@
 import { test, expect, _electron, type Page, type ElectronApplication } from "@playwright/test";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -266,6 +266,16 @@ test("both entrances use desktop picker without creating a default folder", asyn
       await app.evaluate(() => (global.trustChoice = 0));
       await page.locator("aside").getByText("打开项目").click();
       await expect(page.locator("footer")).toContainText(project.split("/").at(-1)!);
+      mkdirSync(join(project,"docs"));
+      writeFileSync(join(project,"docs","README.md"),"");
+      const editor = page.locator("textarea");
+      await editor.fill("@");
+      await expect(page.getByRole("option",{name:"docs/"})).toBeVisible();
+      await editor.pressSequentially("docs/");
+      await expect(page.getByRole("listbox")).toContainText("README.md");
+      await editor.press("Enter");
+      await expect(editor).toHaveValue('@"docs/README.md" ');
+      await editor.clear();
       const count = await app.evaluate(() => global.trustPrompts);
       await page.locator(".recent").filter({ hasText: project.split("/").at(-1)! }).getByTitle("新建会话").click();
       await expect(page.locator("button.workspace")).toBeEnabled();
@@ -669,7 +679,7 @@ test("new session selectors and responsive layout in both themes", async ({ page
       ]) {
         await web.setViewportSize({ width, height });
         await expect(web.locator("main")).toHaveClass(width <= 680 ? "collapsed" : "");
-        await expect(web.locator(".skill")).toBeVisible();
+        await expect(web.getByLabel("选用技能")).toHaveCount(0);
         const overflow = await web.evaluate(() =>
           ["body", "footer", ".toolbar", ".home", ".workspaceBar"].filter((q) => {
             const el = document.querySelector(q)!;
@@ -990,6 +1000,155 @@ test("sidebar groups projects and pages recent sessions independently", async ({
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     await page.close();
+    await app.close();
+  }
+});
+
+test("composer commands and references", async ({ page }, info) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-commands-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    await expect(desk.locator(".intro")).toBeVisible();
+    const input = desk.locator("textarea");
+    await input.fill("@");
+    await expect(desk.getByRole("listbox")).toContainText("默认项目暂无文件");
+    await input.fill("/");
+    const list = desk.getByRole("listbox");
+    await expect(list).toBeInViewport();
+    const labels = await list.allTextContents();
+    await desk.screenshot({ path: info.outputPath("commands.png") });
+    await input.press("ArrowDown");
+    await input.press("Enter");
+    await desk.getByLabel("会话目标").fill("虚构目标");
+    await desk.getByRole("dialog").getByText("保存").click();
+    await expect(desk.locator(".modeTags")).toContainText("虚构目标");
+    await input.fill("起草 /plan");
+    await input.press("Space");
+    await expect(input).toHaveValue("起草 ");
+    await expect(desk.locator(".modeTags")).toContainText("Plan");
+    await desk.getByLabel("指令", { exact: true }).click();
+    await expect(list).toContainText("退出 Plan");
+    await input.pressSequentially("权限");
+    await input.press("Enter");
+    await input.press("ArrowDown");
+    await input.press("Space");
+    await expect(desk.locator(".modeTags")).toContainText("只读");
+    await expect(input).toHaveValue("起草 ");
+    await input.fill("/file");
+    const chooser = desk.waitForEvent("filechooser");
+    await input.press("Enter");
+    await (
+      await chooser
+    ).setFiles({ name: "会议 记录.md", mimeType: "text/plain", buffer: Buffer.from("虚构") });
+    await expect(input).toHaveValue(/材料：会议 记录.md/);
+    const parent = await desk.evaluate(
+      async () =>
+        (
+          await (
+            await fetch("/api/state", {
+              headers: { Authorization: "Bearer " + sessionStorage.token },
+            })
+          ).json()
+        ).parent,
+    );
+    mkdirSync(join(parent, "默认项目", "周报"));
+    const root = join(parent, "默认项目");
+    mkdirSync(join(root, "docs", "a b"), { recursive: true });
+    writeFileSync(join(root, "docs", "Report.md"), "");
+    writeFileSync(join(root, "docs", "a b", "report notes.md"), "");
+    writeFileSync(join(root, "docs", "old-report.md"), "");
+    await input.fill("@");
+    await expect(list.getByRole("option")).toHaveCount(3);
+    await expect(list).not.toContainText("Report.md");
+    await list.getByText("docs/", { exact: true }).click();
+    await expect(input).toHaveValue("@docs/");
+    await expect(list.getByRole("option")).toHaveCount(3);
+    await expect(list).not.toContainText("report notes.md");
+    await input.press("ArrowRight");
+    await expect(input).toHaveValue("@docs/a b/");
+    await expect(list).toContainText("report notes.md");
+    await input.press("ArrowLeft");
+    await expect(input).toHaveValue("@docs/");
+    await list.getByText("引用此文件夹").click();
+    await expect(input).toHaveValue('@"docs/" ');
+    await input.fill("看一下 @docs/");
+    await expect(list).toContainText("Report.md");
+    await input.pressSequentially("reP");
+    await expect(input).toHaveValue("看一下 @docs/reP");
+    await expect(list).toContainText("report notes.md");
+    await expect(list).not.toContainText("old-report.md");
+    await desk.screenshot({ path: info.outputPath("nested.png") });
+    await input.press("ArrowDown");
+    await input.press("Enter");
+    await expect(input).toHaveValue('看一下 @"docs/a b/report notes.md" ');
+    await input.fill("@REPORT");
+    await expect(list.getByRole("option")).toHaveCount(2);
+    mkdirSync(join(root, "large"));
+    for (let n = 0; n < 220; n++) writeFileSync(join(root, "large", "item" + n + ".txt"), "");
+    await input.fill("＠large/");
+    await expect(list).toContainText("item0.txt");
+    await input.press("ArrowUp");
+    await expect(list.locator('[aria-selected="true"]')).toHaveText("item219.txt");
+    await input.press("Enter");
+    await expect(input).toHaveValue('@"large/item219.txt" ');
+    await input.fill("@周报");
+    await expect(list).toContainText("文件夹");
+    await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(input).toHaveValue("@周报");
+    await input.press("Space");
+    await expect(input).toHaveValue('@"周报/" ');
+    await input.fill("阅读@会议");
+    await expect(list).toContainText("会议 记录.md");
+    await input.press("Enter");
+    await expect(input).toHaveValue('阅读@"会议 记录.md" ');
+    await page.route("**/api/state*", async (route) => {
+      const s = await (await route.fetch()).json();
+      const entry = { id: "sample", title: "过去的会议", cwd: join(s.parent, "默认项目") };
+      s.history = [entry];
+      if (route.request().url().includes("?id="))
+        s.view = {
+          ...entry,
+          messages: [
+            { role: "你", text: "你好" },
+            { role: "工具结果", text: "私密" },
+          ],
+        };
+      s.connection.choices = ["alpha", "beta"].map((id) => ({
+        id,
+        model: id,
+        provider: "sample",
+        host: "example.invalid",
+      }));
+      await route.fulfill({ json: s });
+    });
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.goto(await browserTicket(app));
+    const web = page.locator("textarea");
+    await web.fill("/");
+    await expect(page.getByRole("listbox")).toBeInViewport({ ratio: 0.98 });
+    await page.screenshot({ path: info.outputPath("compact.png") });
+    expect(await page.getByRole("listbox").allTextContents()).toEqual(labels);
+    await web.press("Escape");
+    await web.clear();
+    await page.getByLabel("指令", { exact: true }).click();
+    expect(await page.getByRole("listbox").allTextContents()).toEqual(labels);
+    await web.pressSequentially("model");
+    await web.press("Enter");
+    await web.pressSequentially("beta");
+    await web.press("Space");
+    await expect(page.locator(".modelSlot")).toContainText("beta");
+    await web.fill("@");
+    await expect(page.getByRole("listbox")).toContainText("docs/");
+    await expect(page.getByRole("listbox")).toContainText("过去的会议");
+    await page.screenshot({ path: info.outputPath("root.png") });
+    await web.fill("@过去");
+    await web.press("Space");
+    await expect(web).toHaveValue(/引用对话：过去的会议.*你好/s);
+    await expect(web).not.toHaveValue(/私密/);
+  } finally {
     await app.close();
   }
 });

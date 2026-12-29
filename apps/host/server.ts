@@ -1,3 +1,4 @@
+import { references } from "./references.js";
 import { serveCli, installCli } from "./cli.js";
 import Fastify from "fastify";
 import serve from "@fastify/static";
@@ -8,6 +9,7 @@ import { Notice } from "./folders.js";
 import { discover, userSkills } from "./skills.js";
 import { Work, Occupied } from "./work.js";
 import type {
+  ComposerMode,
   Picture,
   Config,
   ModelOption,
@@ -237,7 +239,34 @@ export async function listen(
   api.post<{
     Body: {
       id?: string;
+      project?: string;
+      parent?: string;
+      prefix?: string;
+      keyword?: string;
+    };
+  }>("/api/references", async ({ body }, reply) => {
+    if (!work) throw Error();
+    const root = body.id
+      ? work.directory(body.id)
+      : body.project
+        ? work.folders.resolve(body.project)
+        : work.folders.existingDefault(body.parent);
+    return {
+      items: root
+        ? await references(
+            root,
+            body.prefix,
+            body.keyword,
+            () => reply.raw.destroyed,
+          )
+        : [],
+    };
+  });
+  api.post<{
+    Body: {
+      id?: string;
       preview?: string;
+      mode?: ComposerMode;
       receipt?: string;
       project?: string;
       parent?: string;
@@ -274,6 +303,7 @@ export async function listen(
         preview: body.preview,
         connectionId: target.id,
         allowTools: target.config.tools,
+        mode: body.mode,
         compact: body.compact,
         image: body.image,
       },

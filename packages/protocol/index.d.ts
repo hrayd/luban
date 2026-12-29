@@ -75,3 +75,11 @@ export type State = {
 };
 
 export type Picture = { mimeType: "image/png" | "image/jpeg"; data: string };
+
+export type ComposerMode = {
+  plan?: boolean;
+  permission?: "standard" | "read" | "none";
+  goal?: string;
+};
+
+export type ProjectItem = { path: string; directory: boolean };

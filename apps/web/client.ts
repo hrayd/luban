@@ -12,12 +12,17 @@ export async function connect() {
   }
   return request("/state");
 }
-export async function request(url: string, body?: unknown) {
+export async function request(
+  url: string,
+  body?: unknown,
+  signal?: AbortSignal,
+) {
   const response = await fetch("/api" + url, {
     headers: {
       Authorization: "Bearer " + sessionStorage.token,
       "Content-Type": "application/json",
     },
+    signal,
     method: body ? "POST" : "GET",
     body: JSON.stringify(body),
   });
