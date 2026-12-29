@@ -8,10 +8,12 @@
   "scripts": {
     "build": "tsc && vite build apps/web --base ./ --outDir ../../dist/web --emptyOutDir",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run tests/*.test.ts",
+    "test": "vitest run",
     "e2e": "playwright test app.spec.ts",
-    "pack:local": "pnpm build && node node_modules/electron/install.js && electron-builder --dir",
-    "start": "electron ."
+    "pack:local": "pnpm build && pnpm resources && node node_modules/electron/install.js && electron-builder --dir",
+    "start": "pnpm build && pnpm resources && electron .",
+    "resources": "node scripts/resources.mjs",
+    "dist": "pnpm build && pnpm resources && node node_modules/electron/install.js && electron-builder"
   },
   "build": {
     "appId": "com.luban.workbench",
@@ -32,7 +34,13 @@
     "nsis": {
       "perMachine": false
     },
-    "electronDist": "node_modules/electron/dist"
+    "electronDist": "node_modules/electron/dist",
+    "extraResources": [
+      {
+        "from": ".luban/resources",
+        "to": "pi"
+      }
+    ]
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.12.0",

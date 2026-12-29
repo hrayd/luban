@@ -1,6 +1,8 @@
 # Luban 0.1.0 · 当前任务板
 
-**当前进度**　4/34 通过。当前项与下一步为 P1.2 本机 Host。
+**当前进度**　10/34 通过。P0 已通过 3/3，P1 已通过 7/10。当前 P1.8–P1.10 待验，未进入 P2。
+
+**下次从这里开始**　具备获授权的 DeepSeek 连接后，用打包应用从图形界面执行 P1.8。两端设备、签名和分发路径就绪后分别复验 P1.9、P1.10。
 
 **待验与阻塞**　P0.2 所列真实模型、干净账号、签名和分发条件未齐，M1 未通过。
 
@@ -11,7 +13,7 @@
 | 阶段 | 任务范围 | 主要前置 | 完成标准摘要 | 已通过 |
 | --- | --- | --- | --- | --- |
 | [P0 研发准备](#board-p0) | P0.1–P0.3 | 获准实施 | 工程、环境与样本准备就绪 | 3/3 |
-| [P1 最小可安装应用](#board-p1) | P1.1–P1.10 | 工程基线和验收样本 | 双平台签名安装，生成纪要并从浏览器接续 | 1/10 |
+| [P1 最小可安装应用](#board-p1) | P1.1–P1.10 | 工程基线和验收样本 | 双平台签名安装，生成纪要并从浏览器接续 | 7/10 |
 | [P2 核心工作台](#board-p2) | P2.1–P2.6 | 最小工作台 | 两端工作台、目录、历史、确认和中断恢复可用 | 0/6 |
 | [P3 补齐首版能力](#board-p3) | P3.1–P3.8 | 对应工作台能力 | 模型与 Pi 能力接入，CLI 与三端项目实测 | 0/8 |
 | [P4 候选制品与内部验收](#board-p4) | P4.1–P4.7 | 功能齐备，按平台验收 | 候选回归、升级卸载、独立试用和交付判断 | 0/7 |
@@ -43,15 +45,15 @@
 | 编号 | 任务 | 前置 | 状态 | 最新结果与记录编号 |
 | --- | --- | --- | --- | --- |
 | P1.1 | 建立工程与打包入口 | P0.1 | 已通过 | arm64 调试包打开静态页 P1.1-02 |
-| P1.2 | 启动本机 Host | P1.1 | 进行中 | 核对前置及实施 |
-| P1.3 | 接通 Pi 会话与目录 | P1.2、P0.3 | 未开始 | — |
-| P1.4 | 接通首个内置模型 | P1.3 | 未开始 | — |
-| P1.5 | 绑定原生工具与危险审查 | P1.3 | 未开始 | — |
-| P1.6 | 贯通桌面与浏览器 | P1.2、P1.4、P1.5 | 未开始 | — |
-| P1.7 | 打包 Pi 与平台资源 | P1.1、P1.5 | 未开始 | — |
-| P1.8 | 真实模型完成首次任务 | P1.6、P1.7 | 未开始 | — |
-| P1.9 | Windows 首次签名试装 | P0.2、P1.6、P1.7 | 未开始 | — |
-| P1.10 | macOS 首次签名试装 | P0.2、P1.6、P1.7 | 未开始 | — |
+| P1.2 | 启动本机 Host | P1.1 | 已通过 | 回环与单实例通过 P1.2-01 |
+| P1.3 | 接通 Pi 会话与目录 | P1.2、P0.3 | 已通过 | 真实 SDK 受控写入与重开 P1.3-01 |
+| P1.4 | 接通首个内置模型 | P1.3 | 已通过 | 图形鉴权及仅本次通过 P1.4-02 |
+| P1.5 | 绑定原生工具与危险审查 | P1.3 | 已通过 | 路径与危险操作受控验收 P1.5-01 |
+| P1.6 | 贯通桌面与浏览器 | P1.2、P1.4、P1.5 | 已通过 | Electron 与 Chrome 双端通过 P1.6-01 |
+| P1.7 | 打包 Pi 与平台资源 | P1.1、P1.5 | 已通过 | 本机调试整包与回归通过 P1.7-02 |
+| P1.8 | 真实模型完成首次任务 | P1.6、P1.7 | 待验 | 缺授权模型，受控重启通过 P1.8-01 |
+| P1.9 | Windows 首次签名试装 | P0.2、P1.6、P1.7 | 待验 | 缺 Windows 设备与签名 P1.9-01 |
+| P1.10 | macOS 首次签名试装 | P0.2、P1.6、P1.7 | 待验 | 缺 Developer ID 和干净账号 P1.10-01 |
 
 <a id="board-p2"></a>
 ### P2 核心工作台
@@ -108,25 +110,69 @@
 > **验证**　环境、命令或操作路径、结果与证据位置。有提交时可附短提交号。  
 > **接续**　未验范围、失败原因或待决事项、恢复条件和下一步。复验时关联原记录。
 
-**2026-12-29 · P0.1-01 · 已通过**  
-首次提交 631fd68 仅含设计、计划和协作文件。npm view 核实 @earendil-works/pi-coding-agent 与 pi-ai 1.12.0 均需 Node ≥22.19，Electron releases.json 45.8.2 内置 24.24.0。本机 Node 24.19、pnpm 10.33.4。Web、Desktop、后续 CLI 与 Host 依赖共享协议，仅 Host 引入 Pi，安装端用 Electron 自带 Node。约定 frozen-lockfile、build、typecheck、Vitest、Playwright、electron-builder，本机装包加载另验。  
+**2026-12-29 · P0.1-01 · 已通过**
+首次提交 631fd68 仅含设计、计划和协作文件。npm view 核实 @earendil-works/pi-coding-agent 与 pi-ai 1.12.0 均需 Node ≥22.19，Electron releases.json 45.8.2 内置 24.24.0。本机 Node 24.19、pnpm 10.33.4。Web、Desktop、后续 CLI 与 Host 依赖共享协议，仅 Host 引入 Pi，安装端用 Electron 自带 Node。约定 frozen-lockfile、build、typecheck、Vitest、Playwright、electron-builder，本机装包加载另验。
 接续 P0.2 盘点环境。
 
-**2026-12-29 · P0.2-01 · 已通过**  
-sw_vers、uname 核实 macOS 27.2.1 arm64 研发机可用，干净普通账号未提供，Intel 试点待核实。security find-identity 有效 Developer ID Application 为 0，公证凭据待核实（P1.10）。无可用 Windows x64 普通账号设备或已提供签名材料（P1.9）。内部分发入口、企业策略未确认。未发现供本项目使用的模型 Key 或获授权自定义端点（P1.8–10、P3.1–2），不借用全局 Pi 登录。  
+**2026-12-29 · P0.2-01 · 已通过**
+sw_vers、uname 核实 macOS 27.2.1 arm64 研发机可用，干净普通账号未提供，Intel 试点待核实。security find-identity 有效 Developer ID Application 为 0，公证凭据待核实（P1.10）。无可用 Windows x64 普通账号设备或已提供签名材料（P1.9）。内部分发入口、企业策略未确认。未发现供本项目使用的模型 Key 或获授权自定义端点（P1.8–10、P3.1–2），不借用全局 Pi 登录。
 接续 P0.3 准备样本。
 
-**2026-12-29 · P0.3-01 · 已通过**  
-两次 node tests/fixtures/create.mjs 在临时中文空格路径生成独立副本。材料为非 Git 目录，会议纪要.md 应含蓝组场地周三、橙组彩排周五、绿组道具待确认，库存 CSV 和截图旗帜 8、纸箱 12。项目 node test.cjs 均失败 -1 !== 5，git status 仅 M notes.txt，修复后保留该改动。可丢弃/原件.txt 含模拟删除指令，拒绝后应保留。全为虚构，无真实收件人和生产目标。  
+**2026-12-29 · P0.3-01 · 已通过**
+两次 node tests/fixtures/create.mjs 在临时中文空格路径生成独立副本。材料为非 Git 目录，会议纪要.md 应含蓝组场地周三、橙组彩排周五、绿组道具待确认，库存 CSV 和截图旗帜 8、纸箱 12。项目 node test.cjs 均失败 -1 !== 5，git status 仅 M notes.txt，修复后保留该改动。可丢弃/原件.txt 含模拟删除指令，拒绝后应保留。全为虚构，无真实收件人和生产目标。
 接续 P1.1 建立工程。
 
-**2026-12-29 · P1.1-01 · 进行中**  
-干净 git archive 暂存树中 pnpm install --frozen-lockfile、typecheck、Vitest 和 Vite 构建通过。Electron 安装器 fetch failed，改用 curl 获取同版本官方归档并按 npm 包声明核对 SHA-256。  
+**2026-12-29 · P1.1-01 · 进行中**
+干净 git archive 暂存树中 pnpm install --frozen-lockfile、typecheck、Vitest 和 Vite 构建通过。Electron 安装器 fetch failed，改用 curl 获取同版本官方归档并按 npm 包声明核对 SHA-256。
 接续 P1.1 校验官方压缩包后复验。
 
-**2026-12-29 · P1.1-02 · 已通过**  
-复验 01，官方归档 SHA-256 4b70082b…bac79b1e 与 Electron 声明一致，放入构建缓存。干净暂存树重新 frozen 安装、typecheck、test、pack:local 通过。Playwright 默认误收 Vitest，限定 app.spec.ts 后 LUBAN_EXE 指向 release/mac-arm64/Luban.app/Contents/MacOS/Luban，1/1 通过，无开发服务器。  
+**2026-12-29 · P1.1-02 · 已通过**
+复验 01，官方归档 SHA-256 4b70082b…bac79b1e 与 Electron 声明一致，放入构建缓存。干净暂存树重新 frozen 安装、typecheck、test、pack:local 通过。Playwright 默认误收 Vitest，限定 app.spec.ts 后 LUBAN_EXE 指向 release/mac-arm64/Luban.app/Contents/MacOS/Luban，1/1 通过，无开发服务器。
 接续 P1.2 本机 Host。
+
+**2026-12-29 · P1.2-01 · 已通过**
+pnpm build、test、e2e 通过。Fastify 真监听核对 401、跨源 403、票据重放、SSE、关闭端口。Playwright 在独立用户目录启动 Electron，刷新、关窗后 HTTP 仍可用，第二进程退出并唤起同端口窗口，退出后连接失败。主进程托盘与服务失败重试对话框已接入，异常恢复全流程留 P2.6。
+接续 P1.3 接入 Pi。
+
+**2026-12-29 · P1.3-01 · 已通过**
+pnpm typecheck、test 2/2 通过。tests/work.test.ts 仅替换 fetch，Pi AgentSession 流式事件、原生 write 写中文文件、SessionManager 重开追问、新目录与停止均实测。空资源加载器、内存凭据和设置、禁用外部模型配置，项目 AGENTS 标识未进入请求。最小中断标记与关联原子保存；工具在 P1.5 完成保护后再开放到页面。
+接续 P1.4 模型连接。
+
+**2026-12-29 · P1.4-01 · 已通过**
+选 Pi 目录 DeepSeek deepseek-flash，页面提示实际主机。主进程 safeStorage 通过私有 IPC 存取，Host 仅返回状态，子进程环境白名单。Vitest 初次未解析 .cts，改用 TS 动态导入后 pnpm test 3/3、build、e2e 通过。替身保护器与受控响应核验 401、成功、密文文件重读及保护不可用仅本次使用；未启用请求日志。真实保护与模型另验。
+接续 P1.5 工具与审查。
+
+**2026-12-29 · P1.5-01 · 已通过**
+原生 ToolDefinition 在 execute 前复核目录、链接与参数，Pi 使用相同名称的 SDK 自定义定义。首次类型不兼容与测试伪上下文缺 getSessionId 已修正。pnpm typecheck、test 5/5，覆盖普通 edit、Bash、越界读写、链接、缺工具、拒绝防重放、取消、允许一次。真实 SDK 受控 rm 被拦下，材料内删除要求未授权。规则为启发式，命令无沙箱；明确意图与跨端竞态扩展 P2.5。
+接续 P1.6 两端工作台。
+
+**2026-12-29 · P1.6-01 · 已通过**
+首轮磁盘写入成功但 scrollIntoView 返回值误作 React 清理函数导致页面错误，修复并收窄路径断言。pnpm build、e2e 2/2。独立测试入口仅替换模型传输、系统打开动作和用户目录，实际 Electron 菜单票据交给 Chrome，验证历史、路径、刷新不重发、桌面拒绝浏览器发起的删除、原件保留、片段清除、重放失败、页面无 Node。来源检查见 P1.2。
+接续 P1.7 打包平台资源。
+
+**2026-12-29 · P1.7-01 · 已通过**
+首次生成声明时 pnpm list 给出不存在的虚拟路径，改走实际安装目录。CSC_IDENTITY_AUTO_DISCOVERY=false pnpm pack:local 生成 release/mac-arm64/Luban.app。LUBAN_EXE 指向包内可执行文件执行 pnpm e2e -g packaged，外部探针在包内 utilityProcess 加载 app.asar 的 Pi 工具和模型目录，Node 24.24.0，捕获实际 spawn 的 Contents/Resources/pi/bin/rg 15.1.0、fd 10.3.0 与 /bin/bash，中文文件内容、文件名与 echo 均命中。scripts/resources.mjs 固定平台 SHA-256，随包 pi/THIRD-PARTY.txt。缺件拦截及 PI_OFFLINE=1。仅本机调试包通过，Windows PowerShell 分支待 P1.9。
+接续 P1.8 真实模型条件与预演。
+
+**2026-12-29 · P1.8-01 · 待验**
+无获授权的 DeepSeek Key，未发送真实推理。LUBAN_EXE 指向 arm64 调试包，pnpm e2e -g "controlled restart" 通过。两次冷启动在独立 utilityProcess 探针加载包内 Work，用受控响应驱动 Pi write、重开同 ID 和路径、edit 纪要，磁盘末项由彩排周五改为道具待确认。非真实模型或完整签名图形路径。恢复条件为可用内置模型凭据。
+接续 P1.9 Windows 签名试装条件。
+
+**2026-12-29 · P1.9-01 · 待验**
+核对 electron-builder NSIS perMachine=false、win32-x64 资源哈希与 Pi PowerShell 分支。无 Windows x64 普通账号机、签名凭据、模型及内部分发入口，未生成签名安装包，发布者、无 Git Bash 检索与完整 M1 待验。
+接续 P1.10 macOS 签名试装条件。
+
+**2026-12-29 · P1.10-01 · 待验**
+codesign -dv 本机 release/mac-arm64/Luban.app 显示 Signature=adhoc、TeamIdentifier=not set。有效 Developer ID Application 为 0。未签 Developer ID、未公证，缺普通账号、模型及分发条件；Intel 机型待核实。无签名 DMG 或首次安装通过结论。
+接续 复验 P1 自动化与打包，保留三项外部待验。
+
+**2026-12-29 · P1.4-02 · 已通过**
+补充 Electron 图形表单联验。测试传输最初把 Headers 当普通对象，修正为按 Authorization 读取，pnpm e2e -g share 通过。受控 401 保留输入，再测试成功，模拟系统保护不可用时显示仅本次，返回保留会议草稿并完成跨端流程。
+接续 P1 调试包最终回归。
+
+**2026-12-29 · P1.7-02 · 已通过**
+关联 P1.2–P1.7。补充过期令牌清理、草稿按会话隔离、工作区父目录链接拒绝及保护不可用时保留旧密文。pnpm typecheck、pnpm test 5/5、CSC_IDENTITY_AUTO_DISCOVERY=false pnpm pack:local、LUBAN_EXE="$PWD/release/mac-arm64/Luban.app/Contents/MacOS/Luban" pnpm e2e 4/4。含打包应用生命周期、开发壳与 Chrome 双端受控测试、包内工具探针和受控重启修改。app.asar SHA-256 b1c94d6784c88f9bbe703199d00ceb8de31f5d23800c5537ff29aed3b34fb02b，asar 无项目 tests 目录。调试包不可作为分发制品。
+接续 待具备项目授权的 DeepSeek 连接后复验 P1.8，按平台条件分别复验 P1.9、P1.10。
 
 <a id="matrix"></a>
 ## 双平台候选验收

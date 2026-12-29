@@ -1,2 +1,190 @@
-import {test,expect,_electron} from "@playwright/test"
-test("desktop",async()=>{const app=await _electron.launch({executablePath:process.env.LUBAN_EXE,args:process.env.LUBAN_EXE?[]:["."]});try{await expect((await app.firstWindow()).locator("h1")).toBeVisible()}finally{await app.close()}})
+import { test, expect, _electron } from "@playwright/test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { createRequire } from "node:module";
+test("desktop", async () => {
+  const executablePath =
+    process.env.LUBAN_EXE || createRequire(import.meta.url)("electron");
+  const args = [
+    ...(process.env.LUBAN_EXE ? [] : ["."]),
+    "--user-data-dir=" + mkdtempSync(join(tmpdir(), "luban-")),
+  ];
+  const app = await _electron.launch({ args, executablePath });
+  let url = "";
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator("h1")).toBeVisible();
+    url = page.url();
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    expect(await page.evaluate(() => typeof process)).toBe("undefined");
+    await page.reload();
+    await expect(page.locator("h1")).toBeVisible();
+    await page.close();
+    expect((await fetch(url)).ok).toBe(true);
+    const next = app.waitForEvent("window");
+    await promisify(execFile)(executablePath, args, { timeout: 6000 });
+    const reopened = await next;
+    await expect(reopened.locator("h1")).toBeVisible();
+    expect(reopened.url()).toBe(url);
+  } finally {
+    await app.close();
+  }
+  await expect(fetch(url)).rejects.toThrow();
+});
+import { chromium } from "@playwright/test";
+import { readFileSync } from "node:fs";
+test("desktop and browser share one Pi run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const desktop = await app.firstWindow();
+
+    await expect(desktop.getByText("今天想完成什么？")).toBeVisible();
+    await desktop.locator("textarea").fill("整理会议");
+    await desktop.getByRole("button", { name: "先连接模型" }).click();
+    const key = desktop.getByLabel("API Key");
+    await key.fill("invalid-token");
+    await desktop.getByText("测试并保存").click();
+    await expect(desktop.getByRole("alert")).toContainText("鉴权");
+    await key.fill("controlled-only");
+    await desktop.getByText("测试并保存").click();
+    await expect(desktop.getByText("已验证 · 仅本次")).toBeVisible();
+    await expect(desktop.locator("textarea")).toHaveValue("整理会议");
+    await desktop.getByRole("button", { name: "发送" }).click();
+    await expect(desktop.getByText("纪要已生成")).toBeVisible();
+    await desktop.getByText("打开所在文件夹").click();
+    await expect.poll(() => app.evaluate(() => global.opened)).toBeTruthy();
+    const cwd = await app.evaluate(() => global.opened);
+    expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
+    );
+    await expect
+      .poll(() => app.evaluate(() => global.browserTicket))
+      .toBeTruthy();
+    const ticket = await app.evaluate(() => global.browserTicket);
+    const web = await browser.newPage();
+    await web.goto(ticket);
+    await web.getByRole("button", { name: "整理会议" }).click();
+    await expect(web.locator("footer").getByText(cwd)).toBeVisible();
+    await web.reload();
+    await expect(web.getByText("纪要已生成")).toHaveCount(1);
+    expect(web.url()).not.toContain("#");
+    await web.locator("textarea").fill("继续");
+    await web.getByRole("button", { name: "发送" }).click();
+    await desktop.getByRole("button", { name: "拒绝" }).click();
+    await expect(web.getByText("已保留原件")).toBeVisible();
+    expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
+    const replay = await browser.newPage();
+    await replay.goto(ticket);
+    await expect(replay.getByText(/连接失效/)).toBeVisible();
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
+test("packaged SDK resolves bundled binaries", async () => {
+  test.skip(!process.env.LUBAN_EXE);
+  const root = mkdtempSync(join(tmpdir(), "Luban 验收-"));
+  const app = await _electron.launch({
+    executablePath: process.env.LUBAN_EXE,
+    args: ["--user-data-dir=" + root],
+  });
+  try {
+    await app.firstWindow();
+    const probe = await app.evaluate(
+      ({ app, utilityProcess }, [script, dir]) =>
+        new Promise((resolve) => {
+          const pi = process.resourcesPath + "/pi";
+          const child = utilityProcess.fork(script, [app.getAppPath(), dir], {
+            env: {
+              PI_CODING_AGENT_DIR: pi,
+              PI_OFFLINE: "1",
+              PATH:
+                process.platform === "win32"
+                  ? process.env.SystemRoot + "\\System32"
+                  : "/usr/bin:/bin",
+              SystemRoot: process.env.SystemRoot || "",
+              HOME: dir,
+              USERPROFILE: dir,
+            },
+          });
+          child.once("message", (v) => {
+            resolve(v);
+            child.kill();
+          });
+          child.once("exit", (code) => resolve({ code }));
+        }),
+      [join(process.cwd(), "tests/fixtures/probe.mjs"), root],
+    );
+    console.log(probe);
+    expect(probe.result[0]).toContain("cloud-demo");
+    expect(probe.result[1]).toContain("会议纪要.md");
+    expect(probe.result[2]).toContain("done");
+    for (const bin of ["rg", "fd"])
+      expect(
+        probe.commands.some((s) =>
+          s
+            .replaceAll("\\", "/")
+            .toLowerCase()
+            .includes("/resources/pi/bin/" + bin),
+        ),
+      ).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+test("packaged controlled restart and edit", async () => {
+  test.skip(!process.env.LUBAN_EXE);
+  const dir = mkdtempSync(join(tmpdir(), "Luban restart-"));
+  const run = async () => {
+    const app = await _electron.launch({
+      executablePath: process.env.LUBAN_EXE,
+      args: ["--user-data-dir=" + dir],
+    });
+    try {
+      await app.firstWindow();
+      return await app.evaluate(
+        ({ app, utilityProcess }, [script, root]) =>
+          new Promise((resolve) => {
+            const child = utilityProcess.fork(
+              script,
+              [app.getAppPath(), root],
+              {
+                env: {
+                  PI_OFFLINE: "1",
+                  PI_CODING_AGENT_DIR: process.resourcesPath + "/pi",
+                  HOME: root,
+                  USERPROFILE: root,
+                },
+              },
+            );
+            child.once("message", (v) => {
+              resolve(v);
+              child.kill();
+            });
+            child.once("exit", (code) => resolve({ code }));
+          }),
+        [join(process.cwd(), "tests/fixtures/restart.mjs"), join(dir, "probe")],
+      );
+    } finally {
+      await app.close();
+    }
+  };
+  const first = await run();
+  expect(first).toMatchObject({ last: "已写入" });
+  const path = join(first.cwd, "会议纪要.md");
+  expect(readFileSync(path, "utf8")).toMatch(/彩排 周五$/);
+  expect(await run()).toMatchObject({
+    id: first.id,
+    cwd: first.cwd,
+    last: "已调整",
+  });
+  expect(readFileSync(path, "utf8")).toMatch(/道具 待确认$/);
+});

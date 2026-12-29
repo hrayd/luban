@@ -1,7 +1,146 @@
-import Fastify from "fastify"
-import type {Health} from "../../packages/protocol/index.js"
-export function server(){
-const api=Fastify()
-api.get("/",():Health=>({ready:true}))
-return api
+import Fastify from "fastify";
+import serve from "@fastify/static";
+import { randomBytes } from "node:crypto";
+import type { ServerResponse } from "node:http";
+
+import { Work } from "./work.js";
+import type { Link } from "./connection.js";
+const nonce = () => randomBytes(32).toString("hex");
+export async function listen(
+  web: string,
+  link?: Link,
+  options?: { data: string; parent: string; open: (dir: string) => void },
+) {
+  const api = Fastify({ bodyLimit: 1024 * 1024 });
+  const tickets = new Map<string, number>(),
+    clients = new Map<string, number>();
+  const streams = new Set<ServerResponse>();
+  let origin = "";
+  function ticket() {
+    for (const entries of [tickets, clients])
+      for (const [id, expiry] of entries)
+        if (expiry <= Date.now()) entries.delete(id);
+    const key = nonce();
+    tickets.set(key, Date.now() + 30000);
+    return origin + "/#" + key;
+  }
+  function notify() {
+    for (const res of streams) res.write("data: update\n\n");
+  }
+  api.addHook("onRequest", async (req, res) => {
+    res.header(
+      "Content-Security-Policy",
+      "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    );
+    res
+      .header("Cache-Control", "no-store")
+      .header("Referrer-Policy", "no-referrer");
+    const h = req.headers;
+    if (
+      h.host !== origin.slice(7) ||
+      (h.origin && h.origin !== origin) ||
+      (h["sec-fetch-site"] &&
+        !["same-origin", "none"].includes(String(h["sec-fetch-site"])))
+    )
+      return res.code(403).send();
+    if (req.routeOptions.url?.startsWith("/api/")) {
+      if (req.method === "POST" && h.origin !== origin)
+        return res.code(403).send();
+      if (req.routeOptions.url === "/api/pair") return;
+      if ((clients.get(h.authorization || "") || 0) <= Date.now())
+        return res.code(401).send();
+    }
+  });
+  api.post<{ Body: { ticket: string } }>("/api/pair", async (req, res) => {
+    const key = req.body?.ticket,
+      expiry = tickets.get(key);
+    tickets.delete(key);
+    if (!expiry || expiry <= Date.now()) return res.code(401).send();
+    const token = nonce();
+    clients.set("Bearer " + token, Date.now() + 12 * 3600000);
+    return { token };
+  });
+  let testing = false;
+  api.post<{ Body: { key: string } }>("/api/model", async (req, res) => {
+    if (!link || testing)
+      return res.code(409).send({ message: "请等待当前测试结束" });
+    testing = true;
+    try {
+      const error = await link.test(req.body?.key);
+      if (error) return res.code(400).send({ message: error });
+      notify();
+      return link.status();
+    } finally {
+      testing = false;
+    }
+  });
+  const work = options && new Work(options.data, options.parent, notify);
+  api.setErrorHandler((_, __, res) =>
+    res
+      .code(400)
+      .send({ message: "无法完成操作，请核对工作目录、会话状态和模型设置。" }),
+  );
+  api.get<{ Querystring: { id?: string } }>(
+    "/api/state",
+    async ({ query }) => ({
+      connection: link?.status(),
+      parent: options?.parent,
+      history: work?.history(),
+      view: query.id ? work?.view(query.id) : undefined,
+    }),
+  );
+  api.post<{ Body: { id?: string; text: string } }>(
+    "/api/send",
+    async ({ body }) => {
+      if (!link || !work || typeof body.text !== "string") throw Error();
+      return { id: work.start(body.text, link.credential(), body.id) };
+    },
+  );
+  api.post<{ Body: { id: string } }>("/api/stop", async ({ body }) => {
+    await work?.stop(body.id);
+    return {};
+  });
+  api.post<{ Body: { id: string; request: string; yes: boolean } }>(
+    "/api/decide",
+    async ({ body }) => {
+      if (!work?.decide(body.id, body.request, body.yes === true))
+        throw Error();
+      return {};
+    },
+  );
+  api.post<{ Body: { id: string } }>("/api/open", async ({ body }) => {
+    if (work) options?.open(work.directory(body.id));
+    return {};
+  });
+  api.get("/api/events", (req, res) => {
+    res.hijack();
+    const out = res.raw;
+    out.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-store",
+    });
+    streams.add(out);
+    out.write("data: ready\n\n");
+    const expiry = setTimeout(
+      () => out.end(),
+      clients.get(req.headers.authorization!)! - Date.now(),
+    );
+    out.on("close", () => {
+      streams.delete(out);
+      clearTimeout(expiry);
+    });
+  });
+  await api.register(serve, { root: web });
+  origin = await api.listen({ host: "127.0.0.1", port: 0 });
+  return {
+    ticket,
+    origin,
+    notify,
+    async close() {
+      for (const s of streams) s.end();
+      const closing = api.close();
+      await work?.shutdown();
+      await closing;
+    },
+  };
 }

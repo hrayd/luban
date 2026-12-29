@@ -1,0 +1,40 @@
+const ticket = location.hash.slice(1);
+history.replaceState(null, "", "/");
+export async function connect() {
+  if (ticket) {
+    const res = await fetch("/api/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket }),
+    });
+    if (!res.ok) throw Error("配对已失效，请从应用菜单重新打开。");
+    sessionStorage.token = (await res.json()).token;
+  }
+  return request("/state");
+}
+export async function request(url: string, body?: unknown) {
+  const response = await fetch("/api" + url, {
+    headers: {
+      Authorization: "Bearer " + sessionStorage.token,
+      "Content-Type": "application/json",
+    },
+    method: body ? "POST" : "GET",
+    body: JSON.stringify(body),
+  });
+  if (!response.ok)
+    throw Error(
+      response.status === 401
+        ? "请从应用菜单重新打开。"
+        : (await response.json()).message,
+    );
+  return response.json();
+}
+export async function subscribe(update: () => void) {
+  const response = await fetch("/api/events", {
+    headers: { Authorization: "Bearer " + sessionStorage.token },
+  });
+  if (!response.ok || !response.body) throw Error();
+  const reader = response.body.getReader();
+  while (!(await reader.read()).done) update();
+  throw Error();
+}

@@ -1,1 +1,6 @@
-{"name":"@luban/protocol","private":true,"version":"0.1.0","types":"index.d.ts"}
+{
+  "name": "@luban/protocol",
+  "private": true,
+  "version": "0.1.0",
+  "types": "index.d.ts"
+}

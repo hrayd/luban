@@ -1,1 +1,14 @@
-{"compilerOptions":{"target":"ES2023","module":"NodeNext","strict":true,"jsx":"react-jsx","skipLibCheck":true,"outDir":"dist","rootDir":"apps","types":["node"],"allowArbitraryExtensions":true},"include":["apps"]}
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "strict": true,
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "outDir": "dist",
+    "rootDir": "apps",
+    "types": ["node"],
+    "allowArbitraryExtensions": true
+  },
+  "include": ["apps"]
+}

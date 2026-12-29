@@ -1,0 +1,172 @@
+import { constants, accessSync, lstatSync, realpathSync } from "node:fs";
+import { resolve, join, relative, isAbsolute, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import {
+  createReadToolDefinition,
+  createWriteToolDefinition,
+  createEditToolDefinition,
+  createLsToolDefinition,
+  createFindToolDefinition,
+  createGrepToolDefinition,
+  createBashToolDefinition,
+  createPowerShellToolDefinition,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
+import type { Pending } from "../../packages/protocol/index.js";
+
+export function target(root: string, input: string, create = false) {
+  if (/^~|^file:|\0/i.test(input) || input.split(/[\\/]/).includes(".."))
+    throw Error("请导入文件或打开对应目录");
+  if (process.platform === "win32" && input.startsWith("\\\\"))
+    throw Error("不支持网络路径");
+  const path = resolve(root, input),
+    rel = relative(root, path);
+  if (
+    rel === ".." ||
+    rel.startsWith(".." + sep) ||
+    isAbsolute(rel) ||
+    rel.includes(":")
+  )
+    throw Error("文件在工作区外");
+  let current = root;
+  for (const part of rel.split(sep)) {
+    current = join(current, part);
+    const s = lstatSync(current, { throwIfNoEntry: false });
+    if (!s && create) break;
+    if (
+      !s ||
+      s.isSymbolicLink() ||
+      (!s.isDirectory() && (!s.isFile() || s.nlink > 1))
+    )
+      throw Error("文件不存在或链接不可用");
+  }
+  return create ? path : realpathSync(path);
+}
+function risk(command: string) {
+  if (
+    /\b(rm|rmdir|del|erase|remove-item|unlink|truncate|format-volume|git\s+(clean|reset|restore|checkout)|find\b.*-delete)\b/i.test(
+      command,
+    )
+  )
+    return "可能删除文件或丢失已有修改，无法保证恢复。";
+  if (
+    /\b(sudo|runas|chmod|chown|reg|set-executionpolicy|launchctl|shutdown|mkfs|diskpart)\b/i.test(
+      command,
+    )
+  )
+    return "可能修改系统设置或权限。";
+  if (
+    /\b(curl|wget|scp|ssh|rsync|invoke-webrequest|invoke-restmethod|send-mailmessage|publish|push|upload|deploy)\b/i.test(
+      command,
+    )
+  )
+    return "可能向外部发送资料或发布变更。";
+  if (
+    /\b(install|npx|eval|iex|bash|sh|pwsh|powershell|osascript)\b|(?:^|\s)(?:\.\.\/|\.\/|~[\\/]|[a-z]:[\\/]|\/(?!dev\/null))|(?:node|python\d*)\s+-[ec]|>\s*[^>\s]/i.test(
+      command,
+    )
+  )
+    return "可能执行额外脚本、覆盖文件或访问工作区外的资料。";
+}
+export class Review {
+  pending?: Pending;
+  private settle?: (yes: boolean) => void;
+  private denied = new Set<string>();
+  constructor(private notify: () => void) {}
+  decide(id: string, yes: boolean) {
+    if (!this.pending || id !== this.pending.id) return false;
+    this.settle?.(yes);
+    return true;
+  }
+  cancel() {
+    this.settle?.(false);
+  }
+  async ask(command: string, reason: string, signal?: AbortSignal) {
+    if (this.denied.has(command) || this.pending || signal?.aborted)
+      throw Error("操作未获允许");
+    const ok = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => this.cancel(), 120000);
+      const cancel = () => this.cancel();
+      this.settle = (yes) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+        this.pending = undefined;
+        this.settle = undefined;
+        if (!yes) this.denied.add(command);
+        resolve(yes);
+        this.notify();
+      };
+      this.pending = { id: randomUUID(), command, reason };
+      signal?.addEventListener("abort", cancel, { once: true });
+      this.notify();
+    });
+    if (!ok) throw Error("已拒绝或确认失效，禁止重试同一操作");
+  }
+}
+export function tools(check: () => string, review: Review) {
+  const cwd = check();
+  // Pi's heterogeneous tool schemas validate input before this shared execute hook.
+  const definitions = [
+    createReadToolDefinition(cwd),
+    createWriteToolDefinition(cwd),
+    createEditToolDefinition(cwd),
+    createLsToolDefinition(cwd),
+    createFindToolDefinition(cwd),
+    createGrepToolDefinition(cwd),
+    process.platform === "win32"
+      ? createPowerShellToolDefinition(cwd, { exposeSessionEnvironment: false })
+      : createBashToolDefinition(cwd, {
+          exposeSessionEnvironment: false,
+          shellPath: "/bin/bash",
+        }),
+  ];
+  return (definitions as unknown as ToolDefinition[]).map(
+    (tool): ToolDefinition => ({
+      ...tool,
+      async execute(id, input, signal, update, ctx) {
+        check();
+        const params = input as { command?: string; path?: string };
+        if (tool.name === "bash" || tool.name === "powershell") {
+          const command = params.command!,
+            reason = risk(command);
+          if (reason) await review.ask(command, reason, signal);
+        } else {
+          const path = target(cwd, params.path ?? ".", tool.name === "write");
+          if (
+            ["write", "edit"].includes(tool.name) &&
+            /(^|[\\/])(\.git|\.github|\.vscode|\.env|package\.json|\.bashrc|\.zshrc)([\\/]|$)/i.test(
+              path,
+            )
+          ) {
+            await review.ask(
+              tool.name + " " + path + " " + JSON.stringify(input),
+              "可能改变项目启动配置或后续脚本行为。",
+              signal,
+            );
+            target(cwd, path, tool.name === "write");
+          }
+          const bin =
+            tool.name === "grep" ? "rg" : tool.name === "find" ? "fd" : "";
+          if (bin) {
+            try {
+              accessSync(
+                join(
+                  process.env.PI_CODING_AGENT_DIR!,
+                  "bin",
+                  bin + (process.platform === "win32" ? ".exe" : ""),
+                ),
+                constants.X_OK,
+              );
+            } catch {
+              throw Error(bin + " 缺失或不可执行，请修复安装。");
+            }
+          }
+          input = { ...params, path };
+        }
+        signal?.throwIfAborted();
+        check();
+        return tool.execute(id, input, signal, update, ctx);
+      },
+    }),
+  );
+}

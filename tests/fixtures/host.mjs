@@ -1,0 +1,30 @@
+import { pathToFileURL } from "node:url";
+import { answer } from "./response.mjs";
+let counter = 0;
+globalThis.fetch = async (url, options) => {
+  if (!String(url).startsWith("https://api.deepseek.com")) throw Error();
+  if (String(options.body).includes("Reply OK")) {
+    if (
+      new Headers(options.headers)
+        .get("authorization")
+        ?.includes("invalid-token")
+    )
+      return new Response("Unauthorized", { status: 401 });
+    return answer("OK");
+  }
+  counter++;
+  if (counter === 1)
+    return answer("", { path: "会议纪要.md", content: "绿组待确认" });
+  if (counter === 2) return answer("纪要已生成");
+  if (counter === 3)
+    return answer(
+      "",
+      { command: "rm 会议纪要.md" },
+      process.platform === "win32" ? "powershell" : "bash",
+    );
+  return answer("已保留原件");
+};
+process.parentPort.once("message", async ({ data }) => {
+  await import(pathToFileURL(process.argv[2]).href);
+  process.parentPort.emit("message", { data });
+});
