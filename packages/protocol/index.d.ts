@@ -56,6 +56,7 @@ export type Connection = Preset & {
   persistent: boolean;
 };
 export type State = {
+  cli?: string;
   theme?: "dark" | "light";
   projects: { id: string; cwd: string }[];
   warning?: string;

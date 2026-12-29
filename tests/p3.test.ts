@@ -159,20 +159,11 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
     undefined,
     model,
     undefined,
-    undefined,
-    undefined,
-    "original",
+    { connectionId: "original" },
   );
-  const b = w.start(
-    "beta",
-    link.credential(),
-    undefined,
-    model,
-    undefined,
-    undefined,
-    undefined,
-    selected,
-  );
+  const b = w.start("beta", link.credential(), undefined, model, undefined, {
+    connectionId: selected,
+  });
   await vi.waitFor(
     () =>
       expect(requests.sort()).toEqual([
@@ -186,16 +177,9 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
   expect(link.credential("original")).toBe("");
   expect(w.view(a).error).toContain("停止");
   await done(w, b);
-  w.start(
-    "gamma",
-    link.credential(),
-    a,
-    model,
-    undefined,
-    undefined,
-    undefined,
-    selected,
-  );
+  w.start("gamma", link.credential(), a, model, undefined, {
+    connectionId: selected,
+  });
   expect((await done(w, a)).connectionId).toBe(selected);
   expect(requests.at(-1)).toBe("Bearer second gamma");
 });
@@ -237,45 +221,24 @@ test("tool history cannot follow a text-only connection, original remains usable
     .mockResolvedValueOnce(answer("", { path: "demo.md", content: "demo" }))
     .mockImplementation(() => answer("ok"));
   vi.stubGlobal("fetch", mock);
-  const id = w.start(
-    "write",
-    "one",
-    undefined,
-    model,
-    undefined,
-    undefined,
-    undefined,
-    "a",
-  );
+  const id = w.start("write", "one", undefined, model, undefined, {
+    connectionId: "a",
+  });
   await done(w, id);
   expect(() =>
-    w.start(
-      "switch",
-      "two",
-      id,
-      model,
-      undefined,
-      undefined,
-      undefined,
-      "b",
-      false,
-    ),
+    w.start("switch", "two", id, model, undefined, {
+      connectionId: "b",
+      allowTools: false,
+    }),
   ).toThrow("历史含工具");
   expect(mock).toHaveBeenCalledTimes(2);
-  w.start("continue", "one", id, model, undefined, undefined, undefined, "a");
+  w.start("continue", "one", id, model, undefined, { connectionId: "a" });
   await done(w, id);
   expect(mock.mock.calls[2][1].body).toContain("demo.md");
-  const fresh = w.start(
-    "text",
-    "two",
-    undefined,
-    model,
-    undefined,
-    undefined,
-    undefined,
-    "b",
-    false,
-  );
+  const fresh = w.start("text", "two", undefined, model, undefined, {
+    connectionId: "b",
+    allowTools: false,
+  });
   await done(w, fresh);
   expect(JSON.parse(mock.mock.calls[3][1].body).tools?.length ?? 0).toBe(0);
 });
@@ -359,18 +322,7 @@ test("manual Pi compaction keeps full history, locks sends and uses SDK totals",
   await done(w, id);
   vi.stubGlobal("fetch", () => withUsage("summary-demo"));
   const compact = () =>
-    w.start(
-      "",
-      "fiction",
-      id,
-      model,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      true,
-      { compact: true },
-    );
+    w.start("", "fiction", id, model, undefined, { compact: true });
   compact();
   expect(() => w.start("busy", "fiction", id)).toThrow("其他会话");
   const view = await done(w, id);

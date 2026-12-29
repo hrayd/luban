@@ -185,6 +185,8 @@ function Desk() {
       ) {
         type("");
         home();
+      } else if (url === "enable-cli") {
+        set({ error: "入口已创建于 " + result.path + "，未更改 PATH。" });
       } else if (url === "supplement") {
         type("");
         if (current === v?.id)
@@ -386,6 +388,19 @@ function Desk() {
                 更改
               </button>
               <p>仅影响之后直接开始的新会话。</p>
+              <details>
+                <summary>命令行入口</summary>
+                <p>
+                  {state.cli
+                    ? '"' + state.cli + '" --help'
+                    : "本机通道不可用，请重启应用。"}
+                </p>
+                {state.cli && (
+                  <button disabled={busy} onClick={() => act("enable-cli")}>
+                    在 ~/.local/bin 启用命令行入口
+                  </button>
+                )}
+              </details>
               <button onClick={() => act("skills")}>打开用户技能目录</button>
               <small>仅放入可信技能子目录，返回工作台后重新读取。</small>
               {library.warnings.map((w, i) => (

@@ -91,6 +91,11 @@ async function boot() {
   proc.postMessage({
     type: "init",
     data: app.getPath("userData"),
+    cli: path.join(
+      process.resourcesPath,
+      "cli",
+      process.platform === "win32" ? "luban.cmd" : "luban",
+    ),
     parent: path.join(app.getPath("documents"), "Luban 工作区"),
     key:
       storage.read() ||
@@ -132,7 +137,7 @@ async function boot() {
     if (m.type === "ready") {
       clearTimeout(timer);
       ready = true;
-      open();
+      if (!process.argv.includes("--luban-background")) open();
     }
     if (m.type === "ticket")
       m.browser ? void shell.openExternal(m.url) : show(m.url);

@@ -25,18 +25,14 @@ const save = async (value) => {
 };
 let link = new Link("", save);
 const work = new Work(data, join(data, "demo"), () => {});
-async function run(text, ...extra) {
+async function run(text, options = {}) {
   const id = work.start(
     text,
     link.credential(),
     undefined,
     link.current(),
     undefined,
-    undefined,
-    undefined,
-    link.status().id,
-    true,
-    ...extra,
+    { connectionId: link.status().id, ...options },
   );
   for (let n = 0; n < 600 && work.view(id).running; n++)
     await new Promise((r) => setTimeout(r, 200));

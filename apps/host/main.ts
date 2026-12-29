@@ -27,6 +27,7 @@ port.on("message", async ({ data }) => {
     );
     service = await listen(path.join(import.meta.dirname, "../web"), link, {
       data: data.data,
+      cli: data.cli,
       parent: data.parent,
       activity: (running) => port.postMessage({ type: "activity", running }),
       pick: (title) =>

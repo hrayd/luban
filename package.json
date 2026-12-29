@@ -38,6 +38,10 @@
     "electronDist": "node_modules/electron/dist",
     "extraResources": [
       {
+        "from": "scripts/cli",
+        "to": "cli"
+      },
+      {
         "from": ".luban/resources",
         "to": "pi"
       }
@@ -47,6 +51,7 @@
     "@earendil-works/pi-ai": "1.12.0",
     "@earendil-works/pi-coding-agent": "1.12.0",
     "@fastify/static": "^9",
+    "commander": "^14.0.3",
     "fastify": "^5",
     "react": "^19",
     "react-dom": "^19",

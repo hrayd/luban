@@ -1,3 +1,4 @@
+import { serveCli, installCli } from "./cli.js";
 import Fastify from "fastify";
 import serve from "@fastify/static";
 import { randomBytes } from "node:crypto";
@@ -13,6 +14,7 @@ export async function listen(
   web: string,
   link?: Link,
   options?: {
+    cli?: string;
     activity?: (running: boolean) => void;
     pick?: (title: string) => Promise<string | undefined>;
     data: string;
@@ -91,6 +93,10 @@ export async function listen(
     if (!options) throw Error();
     options.open(userSkills(options.data));
     return {};
+  });
+  api.post("/api/enable-cli", async () => {
+    if (!options?.cli || !closeCli) throw Error();
+    return { path: installCli(options.cli) };
   });
   api.get("/api/catalog", async () => presets);
   let testing = false;
@@ -177,6 +183,7 @@ export async function listen(
     "/api/state",
     async ({ query }) => ({
       connection: link?.status(),
+      cli: closeCli ? options?.cli : undefined,
       theme: work?.folders.theme,
       parent: work?.folders.parent,
       projects: work?.folders.list(),
@@ -223,11 +230,14 @@ export async function listen(
       body.id,
       link.current(target.id),
       body.project,
-      body.parent,
-      body.preview,
-      target.id,
-      target.config.tools,
-      { compact: body.compact, image: body.image },
+      {
+        expected: body.parent,
+        preview: body.preview,
+        connectionId: target.id,
+        allowTools: target.config.tools,
+        compact: body.compact,
+        image: body.image,
+      },
     );
     if (key) {
       receipts.set(key, id);
@@ -301,12 +311,22 @@ export async function listen(
   });
   await api.register(serve, { root: web });
   origin = await api.listen({ host: "127.0.0.1", port: 0 });
+  const closeCli =
+    options?.cli && work && link
+      ? await serveCli(
+          options.data,
+          work,
+          link,
+          () => testing || closingHost,
+        ).catch(() => undefined)
+      : undefined;
   return {
     ticket,
     origin,
     notify,
     async close() {
       closingHost = true;
+      closeCli?.();
       for (const s of streams) s.end();
       streams.clear();
       const closing = api.close();

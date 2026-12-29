@@ -371,12 +371,16 @@ export class Work {
     id?: string,
     model: Builtin = defaultModel,
     projectId?: string,
-    expected?: string,
-    preview?: string,
-    connectionId?: string,
-    allowTools = true,
-    options: { compact?: boolean; image?: Picture } = {},
+    options: {
+      expected?: string;
+      preview?: string;
+      connectionId?: string;
+      allowTools?: boolean;
+      compact?: boolean;
+      image?: Picture;
+    } = {},
   ) {
+    const { expected, preview, connectionId, allowTools = true } = options;
     if (this.warning) throw new Notice(this.warning);
     if (
       options.compact &&
@@ -445,15 +449,19 @@ export class Work {
       if (!allowTools && history.some((m) => m.role === "toolResult"))
         throw new Notice("历史含工具结果，请更换模型或新建会话");
     }
+    const snapshot = { ...item };
     item.connectionId = connectionId;
     item.modelId = model.id;
     item.empty = false;
-    const previous = item.interrupted;
+
     item.interrupted = true;
     try {
       this.save([item, ...this.entries.filter((e) => e !== item)]);
     } catch (e) {
-      item.interrupted = previous;
+      Object.assign(item, snapshot, {
+        connectionId: snapshot.connectionId,
+        modelId: snapshot.modelId,
+      });
       throw e;
     }
     const run: Run = {
@@ -589,6 +597,10 @@ export class Work {
       run.review.close();
       try {
         if (run.session) item.usage = usage(run.session, manager);
+      } catch {
+        item.usage = undefined;
+      }
+      try {
         run.session?.dispose();
         await runtime?.dispose();
       } catch {
