@@ -1,5 +1,11 @@
 import { useRef, useState } from "react";
-export function Difference({ value }: { value: string }) {
+export function Difference({
+  value,
+  anchor,
+}: {
+  value: string;
+  anchor?: string;
+}) {
   const lines = value.split("\n");
   const changed = (s: string) => /^[+-]\s*\d+ /.test(s);
   const starts = lines.flatMap((s, i) =>
@@ -12,14 +18,22 @@ export function Difference({ value }: { value: string }) {
     setIndex(i);
     const pre = box.current;
     if (!pre) return;
-    pre.children[starts[i]]?.scrollIntoView({
-      block: "center",
-      inline: "nearest",
-    });
+    const row = pre.children[starts[i]];
+    const article = pre.closest("article");
+    if (!row || !article) return;
+    // The diff viewport can be taller than the visible conversation on narrow screens.
+    for (const pane of [pre, article]) {
+      const rect = row.getBoundingClientRect();
+      pane.scrollTop +=
+        rect.top +
+        rect.height / 2 -
+        (pane.getBoundingClientRect().top + pane.clientHeight / 2);
+    }
   }
   if (!starts.length) return <small>没有可定位的变更，请核对文件。</small>;
   return (
     <details
+      id={anchor && "diff-" + anchor}
       className="tool changes"
       onToggle={(e) => {
         const article = e.currentTarget.closest("article");

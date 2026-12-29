@@ -1714,3 +1714,116 @@ test("round two cross-state pointer, composition and long changes on both client
     await app.close();
   }
 });
+
+test("coding review from CLI to desktop and web", async ({
+  page: web,
+}, info) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "lkr-")));
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "代码 验证-")));
+  const exec = promisify(execFile);
+  await exec("git", ["init", "-q"], { cwd: project });
+  writeFileSync(join(project, "AGENTS.md"), "fixture-guidance");
+  writeFileSync(
+    join(project, "check.cjs"),
+    'require("fs").writeFileSync("generated.txt","ok");process.exit(1);',
+  );
+  await exec("git", ["add", "check.cjs"], { cwd: project });
+  writeFileSync(
+    join(project, "check.cjs"),
+    '// preserve me\nrequire("fs").writeFileSync("generated.txt","ok");process.exit(1);',
+  );
+  writeFileSync(join(dir, "test-enable-cli"), "");
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    await desk.getByRole("button", { name: "连接模型" }).click();
+    await desk.getByLabel("API Key").fill("controlled-only");
+    await selectRemote(desk);
+    await desk.locator(".modelForm button[type=submit]").click();
+    await expect(desk.locator('button.model[title*="仅本次"]')).toBeVisible();
+    await app.evaluate((_, p) => (global.pick = p), project);
+    await desk.locator("aside").getByText("打开项目").click();
+    await expect(desk.locator("footer")).toContainText("AGENTS.md");
+    const cli = async (...args: string[]) =>
+      (
+        await exec(process.execPath, ["dist/cli/main.cjs", ...args], {
+          env: { ...process.env, LUBAN_DATA: dir },
+          timeout: 10000,
+        })
+      ).stdout.trim();
+    const id = await cli("submit", "coding-check", "-C", project);
+    await desk
+      .locator(".sessionRow")
+      .filter({ hasText: "coding-check" })
+      .first()
+      .click({ timeout: 4000 });
+    await expect(desk.locator(".runReview")).toHaveCount(1);
+    await web.goto(await openFromButton(app, desk));
+    for (const page of [desk, web]) {
+      const card = page.locator(".runReview");
+      await expect(card).toContainText("已有修改");
+      await card.locator("summary").click();
+      await expect(card).toContainText("generated.txt");
+      await expect(card).toContainText("来源未确认");
+      await expect(card).toContainText("退出码 1");
+      await expect(card).toContainText("退出码 0");
+      await card.getByText("差异 1").click();
+      await expect(page.locator(".added")).toContainText("exit(0)");
+      await card.getByText("查看输出").first().click();
+      await expect(
+        page.locator("details.tool[open] pre").first(),
+      ).toContainText("code 1");
+    }
+    await web.getByText("知道了", { exact: true }).click();
+    await web.setViewportSize({ width: 340, height: 1000 });
+    await expect
+      .poll(() =>
+        web
+          .locator(".runReview")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      )
+      .toBe(true);
+    await web
+      .locator(".runReview")
+      .screenshot({ path: info.outputPath("review.png") });
+    const shown = await cli("show", id);
+    expect(shown).toContain("本轮核对");
+    expect(shown).toContain("generated.txt");
+    expect(shown).toMatch(/退出码 1[\s\S]*退出码 0/);
+    expect(readFileSync(join(project, "check.cjs"), "utf8")).toContain(
+      "// preserve me",
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+test("coding review stays out of ordinary office work", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "office-check-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    await desk.getByRole("button", { name: "连接模型" }).click();
+    await desk.getByLabel("API Key").fill("controlled-only");
+    await selectRemote(desk);
+    await desk.locator(".modelForm button[type=submit]").click();
+    await expect(desk.locator('button.model[title*="仅本次"]')).toBeVisible();
+    await desk.locator("textarea").fill("office-regression");
+    await desk.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(desk.getByText("办公复验结束")).toBeVisible();
+    await expect(desk.locator(".result")).toHaveCount(2);
+    await expect(desk.locator(".result").last()).toContainText("核对.docx");
+    await expect(desk.locator(".runReview,.projectNote")).toHaveCount(0);
+    await desk.locator(".result button").last().click();
+    const cwd = await app.evaluate(() => global.opened);
+    expect(readFileSync(join(cwd, "核对.docx")).subarray(0, 2).toString()).toBe(
+      "PK",
+    );
+  } finally {
+    await app.close();
+  }
+});

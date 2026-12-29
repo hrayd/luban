@@ -197,7 +197,8 @@ function Desk() {
     follow.current = true;
   }, [state?.view?.id, settings]);
   useEffect(() => {
-    if (follow.current) end.current?.scrollIntoView({ block: "nearest" });
+    if (follow.current && (state?.view?.running || !end.current?.closest("article")?.querySelector(".changes[open], .runReview[open]")))
+      end.current?.scrollIntoView({ block: "nearest" });
   }, [state?.view?.messages, settings]);
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
   const { connection: info, view: v } = state,
@@ -676,6 +677,12 @@ function Desk() {
               ))}
             </div>
           )}
+          {v?.projectNote ? <p className="materialNote">{v.projectNote}</p> :
+            !v?.running && !v?.unavailable && state.projects.some(f=>f.cwd===cwd && f.trusted) && (
+              <p className="materialNote">{mode.permission==="none" || selected?.tools===false ?
+                "不读取新约定，历史可能包含旧约定。" :
+                "根目录 AGENTS.md 会发送给当前模型，旧约定可能保留在历史中。"}</p>
+            )}
           {copying === draftKey && <p role="status">正在复制材料…</p>}
           {!!imports[draftKey]?.length && (
             <p className="materialNote" role="status">

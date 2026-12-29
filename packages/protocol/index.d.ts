@@ -8,7 +8,22 @@ export type Entry = {
   title: string;
   interrupted: boolean;
 };
+export type RunReview = {
+  note?: string;
+  summary: string;
+  warnings: string[];
+  files: {
+    path: string;
+    actions: string[];
+    diffs: string[];
+    status?: string;
+    deleted?: boolean;
+  }[];
+  commands: { command: string; result: string; anchor?: string }[];
+};
 export type Line = {
+  anchor?: string;
+  review?: RunReview;
   decision?: string;
   outcome?: string;
   image?: boolean;
@@ -28,6 +43,7 @@ export type Pending = {
   reason: string;
 };
 export type View = Entry & {
+  projectNote?: string;
   unavailable: boolean;
   messages: Line[];
   runId?: string;
@@ -80,7 +96,7 @@ export type State = {
   webTipDismissed?: boolean;
   desktopTipDismissed?: boolean;
   theme?: "dark" | "light";
-  projects: { id: string; cwd: string }[];
+  projects: { id: string; cwd: string; trusted?: boolean }[];
   warning?: string;
   parent: string;
   history: Entry[];
@@ -98,4 +114,8 @@ export type ComposerMode = {
 
 export type ProjectItem = { path: string; directory: boolean };
 
-export type WebTarget = { session?: string; project?: string; drafts?: boolean };
+export type WebTarget = {
+  session?: string;
+  project?: string;
+  drafts?: boolean;
+};

@@ -136,6 +136,7 @@ async function boot() {
     "USERPROFILE",
     "PATH",
     "SystemRoot",
+    "ProgramFiles",
     "ComSpec",
     "TEMP",
     "TMP",
@@ -203,7 +204,7 @@ async function boot() {
             message: m.title,
             detail:
               m.trustPath +
-              "\n\n模型可通过工具读取和修改这里的文件。读取的内容可能发送给所选模型。请只放入本次需要的材料。\n\n命令以你的系统账号运行，项目脚本可能访问其他文件或网络。\n\n确认后会创建并立即删除一个空文件，检查读写权限。",
+              "\n\n模型可通过工具读取和修改这里的文件。读取的内容可能发送给所选模型。项目根目录的 AGENTS.md 会作为约定自动发送，旧约定可能保留在会话历史中。请只放入本次需要的材料。\n\n命令以你的系统账号运行，项目脚本可能访问其他文件或网络。\n\n确认后会创建并立即删除一个空文件，检查读写权限。",
             buttons: ["信任文件夹", "取消"],
             defaultId: 1,
             cancelId: 1,

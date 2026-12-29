@@ -90,6 +90,7 @@ function commandTargets(cwd: string, command: string) {
   );
 }
 type Decision = "allowed" | "refused" | "timeout" | "cancelled" | "stopped";
+type CommandAttempt = { id: string; started: boolean; reason?: string };
 export class Review {
   pending?: Pending;
   private settle?: (decision: Decision) => void;
@@ -101,6 +102,8 @@ export class Review {
   }
   private grants = new Map<string, string>();
   private closed = false;
+  // Execution boundary, independent of any untrusted output printed by a process.
+  readonly commands: CommandAttempt[] = [];
   constructor(
     private notify: () => void,
     cwd?: string,
@@ -220,7 +223,8 @@ export function tools(
   review: Review,
   skills: { baseDir: string; filePath: string }[] = [],
   selected?: string,
-  vision=false,
+  vision = false,
+  git?: import("./git-status.js").GitCheck,
 ) {
   const opened = new Set(selected ? [selected] : []);
   function readPath(path: string) {
@@ -257,14 +261,19 @@ export function tools(
           shellPath: "/bin/bash",
         }),
   ];
-  const native=(definitions as unknown as ToolDefinition[]).map(
+  const native = (definitions as unknown as ToolDefinition[]).map(
     (tool): ToolDefinition => ({
       ...tool,
       async execute(id, input, signal, update, ctx) {
         check();
         let approved = false;
         const params = input as { command?: string; path?: string };
-        if (tool.name === "bash" || tool.name === "powershell") {
+        const attempt: CommandAttempt | undefined =
+          tool.name === "bash" || tool.name === "powershell"
+            ? { id, started: false }
+            : undefined;
+        if (attempt) {
+          review.commands.push(attempt);
           const command = params.command!,
             reason = risk(command);
           if (reason) review.checkMutation(commandTargets(cwd, command));
@@ -282,15 +291,20 @@ export function tools(
               ? "delete:" +
                 JSON.stringify(names.map((n) => resolve(cwd, n)).sort())
               : command;
-            await review.ask(
-              command,
-              reason,
-              signal,
-              paths,
-              key,
-              names?.map((n) => relative(cwd, resolve(cwd, n))).join("、"),
-              names?.map((n) => resolve(cwd, n)),
-            );
+            await review
+              .ask(
+                command,
+                reason,
+                signal,
+                paths,
+                key,
+                names?.map((n) => relative(cwd, resolve(cwd, n))).join("、"),
+                names?.map((n) => resolve(cwd, n)),
+              )
+              .catch((error) => {
+                attempt.reason = String(error.message).split("，")[0];
+                throw error;
+              });
             approved = true;
           }
         } else {
@@ -300,15 +314,20 @@ export function tools(
               : target(cwd, params.path ?? ".", tool.name === "write");
           if (["write", "edit"].includes(tool.name))
             review.checkMutation([path]);
+          const instructions =
+            relative(cwd, path).toLowerCase() === "agents.md";
           if (
             ["write", "edit"].includes(tool.name) &&
-            /(^|[\\/])(\.git|\.github|\.vscode|\.env|package\.json|\.bashrc|\.zshrc)([\\/]|$)/i.test(
-              path,
-            )
+            (instructions ||
+              /(^|[\\/])(\.git|\.github|\.vscode|\.env|package\.json|\.bashrc|\.zshrc)([\\/]|$)/i.test(
+                path,
+              ))
           ) {
             await review.ask(
               tool.name + " " + path + " " + JSON.stringify(input),
-              "可能改变项目启动配置或后续脚本行为。",
+              instructions
+                ? "可能改变后续发送给模型的项目约定。"
+                : "可能改变项目启动配置或后续脚本行为。",
               signal,
               [path],
               undefined,
@@ -337,9 +356,35 @@ export function tools(
           input = { ...params, path };
         }
         signal?.throwIfAborted();
+        if (
+          git &&
+          ["bash", "powershell", "edit", "write"].includes(tool.name)
+        ) {
+          const file = tool.name === "write" || tool.name === "edit";
+          const watched = file
+            ? [(input as { path: string }).path]
+            : risk(params.command!)
+              ? commandTargets(cwd, params.command!)
+              : [];
+          const versions = watched.map(stamp);
+          await git.before(
+            file ? relative(cwd, (input as { path: string }).path) : undefined,
+          );
+          signal?.throwIfAborted();
+          if (watched.some((p, i) => stamp(p) !== versions[i]))
+            throw Error("目标已变化，未执行，请重新核对。");
+          if (file)
+            target(
+              cwd,
+              (input as { path: string }).path,
+              tool.name === "write",
+            );
+        }
         check();
+        if (attempt) attempt.started = true;
         const result = await tool.execute(id, input, signal, update, ctx);
-        if (approved) result.details = { ...(result.details as object), approved: true };
+        if (approved)
+          result.details = { ...(result.details as object), approved: true };
         const meta = result.structuredContent as
           { exit_code?: number; truncated?: boolean } | undefined;
         if (meta && typeof meta.exit_code === "number")
@@ -352,5 +397,5 @@ export function tools(
       },
     }),
   );
-  return [...native,...officeTools(check,review,vision)] as ToolDefinition[];
+  return [...native, ...officeTools(check, review, vision)] as ToolDefinition[];
 }

@@ -1369,3 +1369,47 @@ aside small {
     padding-inline: 8px;
   }
 }
+
+.projectNote,
+.runReview {
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.runReview {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.runReview summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 550;
+}
+.runReview small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.runReview > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.runReview :is(bdi, code) {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 550;
+  white-space: pre-wrap;
+}
+.runReview button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -1,5 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { answer } from "./response.mjs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 let counter = 0;
 globalThis.fetch = async (url, options) => {
   if (!String(url).startsWith("https://api.deepseek.com")) throw Error();
@@ -18,6 +20,59 @@ globalThis.fetch = async (url, options) => {
   }
   if (String(options.body).includes("验证当前模型"))
     return answer("当前模型 " + JSON.parse(options.body).model);
+  if (String(options.body).includes("office-regression")) {
+    if (String(options.body).includes("fixture-guidance"))
+      throw Error("leaked project context");
+    switch (++counter) {
+      case 1:
+        return answer(
+          "",
+          {
+            output: "输入.xlsx",
+            rows: [
+              ["编号", "数量"],
+              ["A17", 42],
+            ],
+          },
+          "office_write",
+        );
+      case 2:
+        return answer("", { path: "输入.xlsx" }, "office_read");
+      case 3: {
+        const last = JSON.parse(options.body).messages.at(-1);
+        if (!JSON.stringify(last).includes("A17"))
+          throw Error("failed readback");
+        return answer(
+          "",
+          { output: "核对.docx", markdown: "# 核对\nA17 共 42 件" },
+          "office_write",
+        );
+      }
+      default:
+        return answer("办公复验结束");
+    }
+  }
+  if (String(options.body).includes("coding-check")) {
+    if (!String(options.body).includes("fixture-guidance"))
+      throw Error("missing project context");
+    const shell = process.platform === "win32" ? "powershell" : "bash";
+    switch (++counter) {
+      case 1:
+      case 3:
+        return answer("", { command: "node check.cjs" }, shell);
+      case 2:
+        return answer(
+          "",
+          {
+            path: "check.cjs",
+            edits: [{ oldText: "exit(1)", newText: "exit(0)" }],
+          },
+          "edit",
+        );
+      default:
+        return answer("测试复验完成");
+    }
+  }
   counter++;
   if (counter === 1)
     return answer("", { path: "会议纪要.md", content: "绿组待确认" });
@@ -34,6 +89,7 @@ globalThis.fetch = async (url, options) => {
   return answer("已保留原件");
 };
 process.parentPort.once("message", async ({ data }) => {
+  if (existsSync(join(data.data, "test-enable-cli"))) data.cli = "fixture-cli";
   await import(pathToFileURL(process.argv[2]).href);
   process.parentPort.emit("message", { data });
 });

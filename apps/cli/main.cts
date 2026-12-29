@@ -101,10 +101,25 @@ async function show(id: string, follow: boolean) {
           m.input,
           m.text,
           m.exit === undefined ? "" : "退出码 " + m.exit,
+          m.review &&
+            [
+              m.review.note,
+              m.review.summary,
+              ...m.review.warnings,
+              ...m.review.files.map((f) =>
+                [f.path, ...f.actions, f.status].filter(Boolean).join(" · "),
+              ),
+              ...m.review.commands.map(
+                (c) => "项目根目录 · " + c.command + " · " + c.result,
+              ),
+            ]
+              .filter(Boolean)
+              .join("\n"),
         ]
           .filter(Boolean)
           .join(" "),
       ),
+      v.projectNote,
       v.pending ? "等待确认，请在桌面或已配对浏览器处理。" : v.activity,
       v.error || v.status || "已结束",
     ]

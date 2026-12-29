@@ -110,8 +110,20 @@ export class Folders {
   get parent() {
     return this.prefs.parent?.cwd ?? this.base;
   }
+  projectTrust(item: Binding) {
+    if (this.warning || this.prefs.defaults?.some((d) => d.cwd === item.cwd))
+      return;
+    const folder = this.prefs.recent.find(
+      (f) => f.cwd === item.cwd && f.identity === item.identity,
+    );
+    if (folder) return folder.trusted === true && verify(folder) === item.cwd;
+  }
   list() {
-    return this.prefs.recent.map(({ id, cwd }) => ({ id, cwd }));
+    return this.prefs.recent.map(({ id, cwd, trusted }) => ({
+      id,
+      cwd,
+      trusted: trusted && !this.prefs.defaults?.some((d) => d.cwd === cwd),
+    }));
   }
   private save(next: Preferences) {
     if (this.warning) throw new Notice(this.warning);

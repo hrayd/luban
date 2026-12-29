@@ -277,6 +277,7 @@ test("Pi steers after tools, follows up after completion, rejects stale tokens",
   expect(requests[1]).toContain("adjust-now");
   expect(requests[1]).not.toContain("after-next");
   expect(requests[2]).toContain("after-next");
+  expect(v.messages.filter((m) => m.review)).toHaveLength(1);
   expect(v.messages.map((m) => m.role)).toEqual([
     "你",
     "工具结果",

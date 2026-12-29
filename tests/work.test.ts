@@ -83,6 +83,9 @@ test("SDK cannot bypass review through builtins", async () => {
   expect(work.decide(id, work.view(id).pending!.id, false)).toBe(true);
   await vi.waitFor(() => expect(work.view(id).running).toBe(false));
   expect(readFileSync(file, "utf8")).toBe("删除 note.txt");
+  expect(work.view(id).messages.at(-1)?.review?.commands[0].result).toContain(
+    "未执行 · 已拒绝",
+  );
   expect(work.view(id).messages.find((m) => m.tool === shell)?.decision).toBe(
     "已拒绝，未执行",
   );
@@ -204,6 +207,9 @@ test("UTF8 imports, native diff, exit code, truncation and moved results", async
     timeout: 6000,
   });
   const view = w.view(id);
+  expect(view.messages.at(-1)?.review?.commands[0].result).toBe(
+    "退出码 7 · 输出已截断",
+  );
   expect(view.messages.find((m) => m.diff)?.diff).toContain("完成");
   expect(view.messages.find((m) => m.tool === shell)).toMatchObject({
     exit: 7,
@@ -446,6 +452,9 @@ test("stopping after a write keeps the file and the stopped request", async () =
   await work.stop(id);
   const view = new Work(root, join(root, "work"), () => {}).view(id);
   expect(view.messages[0].outcome).toContain("停止");
+  expect(view.messages.at(-1)?.review?.warnings).toContain(
+    "运行未完整结束，仅列已记录结果",
+  );
   expect(readFileSync(join(view.cwd, "稿件.txt"), "utf8")).toBe("保留");
   expect(responses).toHaveBeenCalledTimes(2);
 });
