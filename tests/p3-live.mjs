@@ -53,9 +53,9 @@ try {
       name: "云桥",
       baseUrl: "https://api.openai.com/v1",
     };
-    assert.equal(await link.test(key, model, config), "");
+    assert.equal(await link.configureOne(key, model, config), "");
     link = new Link(saved, save);
-    console.log(api || "builtin", "verified", link.status().host);
+    console.log(api || "builtin", "configured", link.status().host);
     if (skills) {
       for (const prefix of ["", "/skill:weekly-report "]) {
         const report = await run(

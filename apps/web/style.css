@@ -69,23 +69,76 @@ form button[type="submit"] {
   color: white;
   border-radius: 24px;
 }
-nav,
+.sessionList,
 article,
 form {
   overflow: auto;
   flex: 1;
   min-height: 80px;
 }
-nav button,
-.recent button:first-child {
+.sessionRow,
+.recentName span {
   width: 100%;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
 }
-aside details {
-  max-height: 27vh;
-  overflow: auto;
+.sessionList {
+  min-height: 0;
+  margin: 8px 0;
+  scrollbar-width: thin;
+}
+.sessionList summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  list-style: none;
+}
+.sessionList summary::-webkit-details-marker {
+  display: none;
+}
+.sessionList details + details {
+  margin-top: 16px;
+}
+.sessionList summary svg {
+  width: 13px;
+}
+.sessionList details:not([open]) summary svg,
+.recentName[aria-expanded="false"] svg:nth-child(2) {
+  transform: rotate(-90deg);
+}
+.recentName svg:nth-child(2),
+.recentName:is(:hover, :focus-visible) svg:first-child {
+  display: none;
+}
+.recentName:is(:hover, :focus-visible) svg:nth-child(2) {
+  display: block;
+}
+.sessionList .projectSessions {
+  margin-left: 8px;
+}
+.sessionRow, .showMore {
+  display: block;
+  font-size: 13px;
+  padding-block: 4px;
+}
+.projectSessions button {
+  padding-left: 27px;
+}
+.sessionRow[aria-current] {
+  background: var(--active);
+}
+.sessionList p, .showMore {
+  font-size: 12px;
+  color: var(--muted);
+  padding-block: 5px;
+}
+.sessionList p {
+  padding-inline: 10px;
 }
 h1,
 header,
@@ -105,13 +158,13 @@ small,
 summary,
 footer,
 form p,
-.prefs,
 header button {
   color: var(--muted);
   font-size: 13px;
 }
 aside small {
-  margin: 15px 10px 4px;
+  margin-right: 6px;
+  font-size: 11px;
 }
 header {
   padding: 7px 16px;
@@ -127,8 +180,7 @@ article {
   padding: 16px max(4%, (100% - 736px)/2);
 }
 footer,
-form,
-.prefs {
+form {
   width: min(92%, 736px);
   margin: 0 auto;
 }
@@ -242,9 +294,6 @@ form p {
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.prefs {
-  margin-top: 24px;
-}
 form {
   padding: 14px 0;
 }
@@ -292,11 +341,7 @@ dialog {
 dialog::backdrop {
   background: #0005;
 }
-aside input {
-  padding: 5px 10px;
-  background: transparent;
-  border: none;
-}
+
 input[hidden] {
   display: none;
 }
@@ -387,13 +432,103 @@ aside > button svg,
   padding: 0;
   text-align: center;
 }
-.activity {
-  display: inline-block;
-  vertical-align: middle;
-  max-width: 70%;
+.contextMeter {
+  flex: none;
+  margin-left: auto;
+}
+.contextMeter + .modelSlot {
+  margin-left: 0;
+}
+.contextMeter button {
+  anchor-name: --context-meter;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 26px;
+  height: 28px;
+  color: var(--muted);
+}
+.contextMeter [role="tooltip"] {
+  display: none;
+  position: fixed;
+  position-anchor: --context-meter;
+  bottom: calc(anchor(top) + 5px);
+  left: clamp(8px, anchor(center) - 124px, 100vw - 256px);
+  width: min(248px, 100vw - 16px);
+  z-index: 5;
+  padding: 13px 15px;
+  border: 1px solid #ffffff15;
+  border-radius: 15px;
+  background: #202124;
+  color: #c1c3c9;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 3px 8px #0001, 0 10px 26px #0002;
+  pointer-events: none;
+}
+.meterHeading, .meterCaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.meterHeading {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.meterHeading b {
+  font-weight: 550;
+}
+.meterTrack {
+  height: 5px;
+  margin: 11px 0 7px;
+  border-radius: 5px;
+  background: #ffffff26;
+}
+.meterTrack i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #f7f8fc;
+}
+.meterCaption {
+  margin-top: 6px;
+  font-size: 11px;
+}
+.meterCaption span:last-child {
+  flex: none;
+}
+.contextMeter dl {
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px solid #ffffff20;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 10px;
+}
+.contextMeter dd {
+  text-align: right;
+  color: #fafafa;
+}
+.meterStatus {
+  margin-top: 8px;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.meterStatus::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 2px 1px;
+  border-radius: 50%;
+  background: #91bcff;
+}
+.contextMeter:is(:hover, :focus-within) [role="tooltip"] {
+  display: block;
 }
 .tool summary {
   list-style: none;
@@ -409,27 +544,6 @@ aside > button svg,
 }
 .review pre {
   font-size: 12px;
-}
-fieldset {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-}
-fieldset label,
-fieldset input[type="search"] {
-  display: block;
-  margin: 12px 0;
-}
-.linkRow {
-  border: 1px solid var(--line);
-  background: var(--raised);
-  border-radius: 14px;
-  padding: 12px;
-  margin: 8px 0;
-  overflow-wrap: anywhere;
-}
-.linkRow p {
-  margin: 4px 0;
 }
 .composer button {
   max-width: 100%;
@@ -583,10 +697,6 @@ fieldset input[type="search"] {
 .shade {
   display: none;
 }
-.prefs {
-  max-height: 32vh;
-  overflow: auto;
-}
 @container (max-width: 440px) {
   .toolbar > button,
   .model {
@@ -632,4 +742,151 @@ fieldset input[type="search"] {
   footer {
     padding-bottom: 8px;
   }
+}
+
+aside .recent {
+  anchor-scope: --project-options;
+  gap: 2px;
+  padding-right: 5px;
+  border-radius: 9px;
+}
+.recent:hover,
+.recent:focus-within,
+.recent:has(:popover-open) {
+  background: var(--active);
+}
+.recentName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding-right: 2px;
+}
+.recentName svg {
+  flex: none;
+}
+.recentAction {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  color: var(--muted);
+}
+.recentAction:hover,
+.recent:has(:popover-open) [popovertarget] {
+  color: var(--ink);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .recent:not(:hover, :focus-within, :has(:popover-open)) .recentAction {
+    opacity: 0;
+  }
+}
+.recentAction[popovertarget] {
+  anchor-name: --project-options;
+}
+.recentMenu {
+  position-anchor: --project-options;
+  top: calc(anchor(bottom) + 3px);
+  left: min(anchor(left), 100vw - 180px);
+  position-try-fallbacks: flip-block;
+  width: 170px;
+  padding: 5px;
+  border-radius: 13px;
+}
+.recentMenu button {
+  padding: 5px 9px;
+}
+
+.sessionTrigger {
+  anchor-name: --session-options;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--ink);
+}
+.sessionTrigger:has(+ :popover-open) {
+  background: var(--active);
+}
+.sessionMenu {
+  position-anchor: --session-options;
+  top: calc(anchor(bottom) + 5px);
+  right: anchor(right);
+  width: 182px;
+  font-weight: 400;
+  border-radius: 14px;
+  box-shadow: 0 2px 5px #00000008, 0 8px 28px #00000014;
+}
+.sessionMenu button {
+  padding: 7px 10px;
+  gap: 11px;
+  color: var(--ink);
+}
+.sessionMenu hr {
+  margin: 5px 7px;
+}
+.sessionMenu .removeSession {
+  color: light-dark(#bf3436, #ff8984);
+}
+.sessionMenu .removeSession:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.sessionDialog {
+  width: min(390px, 100vw - 32px);
+  padding: 22px;
+  font-weight: 400;
+  box-shadow: 0 14px 54px #0002;
+}
+.sessionDialog form {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+}
+.sessionDialog h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0 0 13px;
+}
+.sessionDialog input {
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+.sessionDialog input:focus {
+  outline: 2px solid color-mix(in srgb, var(--blue) 35%, transparent);
+  border-color: var(--blue);
+}
+.sessionDialog p {
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 0;
+}
+.sessionActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 22px;
+}
+.sessionActions button {
+  border-radius: 18px;
+  padding: 6px 17px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.sessionActions button[type="submit"] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: transparent;
+}
+.sessionActions button.confirmDelete {
+  background: #c9373b;
+  color: white;
+}
+.sessionActions button[type="submit"]:hover {
+  opacity: 0.85;
 }

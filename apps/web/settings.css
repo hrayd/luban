@@ -1,0 +1,597 @@
+.preferences {
+  --panel: light-dark(#f6f7f8, #242426);
+  --edge: light-dark(#dedfe3, #454548);
+  grid-template-columns: clamp(186px, 21vw, 254px) minmax(0, 1fr);
+  background: var(--paper);
+}
+.prefRail {
+  padding: 22px 12px;
+  overflow: auto;
+  background: light-dark(#f5f5f6, #202022);
+  border-right: 1px solid var(--line);
+}
+.preferences button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 500;
+  font-size: 13px;
+  padding: 7px 13px;
+  line-height: 1.55;
+  border-radius: 9px;
+}
+.prefRail button {
+  width: 100%;
+  font-size: 14px;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 9px 12px;
+  font-weight: 400;
+}
+.prefRail .backToDesk {
+  margin-bottom: 24px;
+  font-size: 13px;
+}
+.prefLinks {
+  display: grid;
+  gap: 3px;
+}
+.prefLinks button[aria-current] {
+  background: light-dark(#e7e8eb, #37373b);
+  font-weight: 550;
+}
+.prefScroll {
+  overflow: auto;
+  min-height: 0;
+  container-type: inline-size;
+}
+.prefBody {
+  max-width: 808px;
+  margin: 0 auto;
+  padding: clamp(36px, 8vh, 86px) clamp(24px, 6cqw, 52px) 54px;
+}
+.prefBody h2 {
+  font-size: 24px;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.prefBody h3 {
+  font-weight: 550;
+  font-size: 15px;
+}
+.prefBody p,
+.prefBody .connectionMeta {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 3px 0 0;
+  max-width: none;
+}
+.prefBody .prefLead {
+  font-size: 14px;
+  margin: 0 0 30px;
+}
+.prefBody [role="status"],
+.prefBody [role="alert"] {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.prefBody [role="alert"] {
+  color: light-dark(#943823, #ffc5ad);
+}
+.prefRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+.prefRow:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.prefRow > div,
+.connectionInfo {
+  min-width: 0;
+}
+.prefRow pre {
+  background: var(--panel);
+  padding: 14px;
+  margin: 16px 0;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  border-radius: 9px;
+}
+.prefRow button,
+.connectionActions button,
+.formActions button {
+  flex: none;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+}
+.preferences button:not(:disabled):hover {
+  background: var(--active);
+}
+.themeOptions {
+  display: flex;
+  gap: 14px;
+}
+.themeOptions button {
+  padding: 4px;
+  display: grid;
+  justify-items: center;
+  border: none;
+}
+.miniDesk {
+  display: grid;
+  width: 92px;
+  height: 62px;
+  padding: 11px 8px 8px 34px;
+  background: linear-gradient(90deg, #e8e9ed 27%, white 27%);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.miniDesk[data-palette="dark"] {
+  background: linear-gradient(90deg, #1e1e20 27%, #333336 27%);
+}
+.miniDesk i {
+  height: 3px;
+  border-radius: 3px;
+  background: #aaafb780;
+}
+.miniDesk i:first-child {
+  background: #528bec;
+  width: 65%;
+}
+.miniDesk i:last-child {
+  height: 10px;
+  border: 1px solid #aaafb780;
+  background: none;
+}
+.themeOptions [aria-pressed="true"] .miniDesk {
+  outline: 2px solid #4281ed;
+  outline-offset: 2px;
+}
+.connectionInfo h3,
+.connectionActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.connectionInfo small {
+  font-size: 11px;
+  border-radius: 5px;
+  background: var(--side);
+  padding: 1px 6px;
+  color: var(--ink);
+}
+.connectionMeta span {
+  color: light-dark(#197247, #69d899);
+}
+.connectionMeta span::before {
+  content: "";
+  display: inline-block;
+  background: currentColor;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 2px;
+}
+.connectionActions button {
+  padding: 6px 10px;
+}
+.connectionActions .clearConnection {
+  color: light-dark(#b83432, #ff9390);
+  border-color: transparent;
+}
+.preferences .addModel {
+  width: 100%;
+  padding: 15px;
+  border: 1px dashed var(--edge);
+  border-radius: 13px;
+  font-size: 14px;
+}
+.preferences .modelForm {
+  background: var(--panel);
+  border-radius: 18px;
+  padding: 24px 26px 0;
+  width: 100%;
+  overflow: visible;
+  margin: 0;
+}
+.modelForm fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+.modeBar,
+.modeSwitch,
+.formActions {
+  display: flex;
+  align-items: center;
+}
+.modeBar {
+  justify-content: space-between;
+  margin-bottom: 22px;
+}
+.modeSwitch {
+  padding: 4px;
+  border-radius: 11px;
+  background: light-dark(#e9eaed, #171719);
+}
+.modeSwitch button {
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 6px 16px;
+}
+.modeSwitch button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow:
+    0 1px 4px #0001,
+    0 0 0 1px #0000000b;
+}
+.modelGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+}
+.modelForm label {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+.modelForm :is(select, input) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  font-weight: 400;
+  margin-top: 7px;
+  padding: 0 12px;
+  height: 41px;
+  text-overflow: ellipsis;
+}
+.modelForm input[type="search"] {
+  margin: 0 0 16px;
+}
+.modelForm :is(select, input):focus {
+  outline: 2px solid color-mix(in srgb, var(--blue) 50%, transparent);
+  outline-offset: 1px;
+}
+.customFields > label,
+.modelForm fieldset > label {
+  margin-top: 18px;
+}
+.modelForm .modelHost {
+  font-size: 12px;
+  margin-top: 7px;
+}
+.modelForm details {
+  margin-top: 16px;
+}
+.modelForm summary {
+  padding: 4px 0;
+  width: fit-content;
+  color: var(--ink);
+}
+.modelForm details .modelGrid {
+  margin-top: 10px;
+}
+.prefBody .prefNote {
+  margin: 16px 0 0;
+  font-size: 12px;
+}
+.formActions {
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+  border-top: 1px solid var(--edge);
+  padding: 17px 0;
+}
+.formActions button {
+  padding: 8px 17px;
+}
+.preferences .formActions button[type="submit"] {
+  color: var(--paper);
+  background: var(--ink);
+  border-color: transparent;
+  border-radius: 9px;
+}
+.formActions button[type="submit"]:hover {
+  opacity: 0.85;
+}
+.formActions button[type="submit"]:disabled {
+  opacity: 0.48;
+}
+@media (max-width: 680px) {
+  .preferences {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .prefRail {
+    padding: 6px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .prefRail .backToDesk {
+    margin: 0 0 4px;
+    width: auto;
+    padding: 6px;
+  }
+  .prefLinks {
+    display: flex;
+    justify-content: space-between;
+  }
+  .prefLinks button {
+    justify-content: center;
+    flex-direction: column;
+    gap: 3px;
+    padding: 5px 0;
+    font-size: 12px;
+  }
+}
+@container (max-width:560px) {
+  .prefBody {
+    padding: 26px 16px 40px;
+  }
+  .prefBody .prefLead {
+    margin-bottom: 20px;
+  }
+  .preferences .modelForm {
+    padding: 16px 15px 0;
+    border-radius: 14px;
+  }
+  .modeSwitch button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .prefRow {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .connectionActions {
+    gap: 4px;
+  }
+  .connectionActions button {
+    font-size: 12px;
+    padding: 6px 7px;
+  }
+}
+@container (max-width:440px) {
+  .modelGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.accountPanel {
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.accountHead,
+.accountModel,
+.discoverBar,
+.manualEntry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.accountHead,
+.accountModel {
+  padding: 14px 18px;
+  flex-wrap: wrap;
+}
+.accountHead {
+  background: var(--panel);
+}
+.accountModel {
+  border-top: 1px solid var(--line);
+}
+.accountModel h3,
+.discoverBar h3 {
+  font-size: 14px;
+}
+.discoverBar {
+  border-top: 1px solid var(--edge);
+  padding: 16px 0 10px;
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+.discoverBar small {
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 9px;
+}
+.discoverBar button,
+.manualEntry button {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  flex: none;
+}
+.modelChoices {
+  max-height: 216px;
+  overflow: auto;
+  background: var(--paper);
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+.modelChoices label {
+  display: flex;
+  align-items: center;
+  padding: 10px 13px;
+  gap: 10px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.modelChoices label + label {
+  border-top: 1px solid var(--line);
+}
+.modelChoices label:hover {
+  background: var(--side);
+}
+.modelChoices input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  flex: none;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.modelChoices span {
+  flex: 1;
+  min-width: 0;
+}
+.modelChoices p {
+  padding: 10px;
+}
+.modelForm .manualToggle {
+  padding: 6px 4px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.manualEntry {
+  margin-top: 8px;
+}
+.manualEntry input {
+  margin: 0;
+}
+.modelForm .reuseAccount {
+  margin-top: 6px;
+  color: light-dark(#285393, #93bafa);
+}
+.modelExtras {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.modelExtras .manualEntry {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin-top: 0;
+}
+.modelForm .primaryChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.modelForm .primaryChoice select {
+  margin: 0;
+  min-width: 0;
+  width: min(240px, 38cqw);
+  height: 36px;
+  flex-shrink: 1;
+}
+.modelForm .formActions {
+  margin-top: 14px;
+  padding: 13px 0;
+}
+@container (max-width:560px) {
+  .modelForm .primaryChoice {
+    width: 100%;
+  }
+  .modelForm .primaryChoice select {
+    flex: 1;
+  }
+}
+.preferences .modelSummary {
+  width: 100%;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+}
+.modelSummary span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--muted);
+}
+.preferences .modelDialog {
+  width: min(440px, 100vw - 24px);
+  max-height: min(610px, 100dvh - 32px);
+  background: var(--paper);
+  padding: 22px 24px 18px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 18px 64px #0002;
+}
+.modelDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.modelDialog .dialogTitle,
+.modelSearch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.modelDialog h3 {
+  font-size: 17px;
+}
+.dialogTitle button {
+  padding: 6px;
+  color: var(--muted);
+}
+.modelSearch {
+  margin: 18px 0 10px;
+}
+.modelSearch button {
+  flex: none;
+  padding: 6px 8px;
+}
+.modelDialog .modelSearch input {
+  margin: 0;
+  height: 36px;
+}
+.modelDialog .modelChoices {
+  max-height: 340px;
+  min-height: 48px;
+  border: 0;
+  overscroll-behavior: contain;
+}
+.modelDialog .modelChoices label {
+  padding: 8px 7px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.modelDialog .modelChoices span {
+  overflow-wrap: anywhere;
+}
+.modelDialog .formActions {
+  padding: 16px 0 0;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.modelDialog .formActions small {
+  margin-right: auto;
+  font-size: 12px;
+}
+.modelDialog .formActions button:last-child {
+  color: var(--paper);
+  background: var(--ink);
+}
+@media (max-width: 440px) {
+  .preferences .modelDialog {
+    padding: 14px;
+  }
+  .modelDialog .formActions button {
+    padding: 7px 10px;
+  }
+}

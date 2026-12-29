@@ -169,8 +169,12 @@ export function Workspace({
     </div>
   );
 }
-function modelName(m: Preset) {
-  if (m.api) return m.provider;
+function modelName(m: Preset, choices: Preset[]) {
+  if (m.api)
+    return m.group &&
+      choices.some((other) => other.group === m.group && other.id !== m.id)
+      ? m.provider + " · " + m.model
+      : m.provider;
   return m.model
     .replace(/^deepseek-/, "DeepSeek ")
     .replace(/^gpt-/, "GPT-")
@@ -195,14 +199,16 @@ export function ModelPicker({
   settings: (add: boolean) => void;
 }) {
   const name = selected
-    ? modelName(selected)
+    ? modelName(selected, info.choices)
     : reselect
       ? "重选连接"
       : "连接模型";
-  const status = info.persistent ? "已验证 · 已保存" : "已验证 · 仅本次";
+  const status = info.persistent ? "已保存" : "仅本次";
   const duplicate = (m: Preset) =>
     info.choices.some(
-      (other) => other.id !== m.id && modelName(other) === modelName(m),
+      (other) =>
+        other.id !== m.id &&
+        modelName(other, info.choices) === modelName(m, info.choices),
     );
   return (
     <div className={"modelSlot" + (selected ? "" : " unconfigured")}>
@@ -234,7 +240,7 @@ export function ModelPicker({
                 onClick={() => select(m.id!)}
               >
                 <span>
-                  {modelName(m)}
+                  {modelName(m, info.choices)}
                   {duplicate(m) && " · " + m.id?.slice(0, 6)}
                   {m.id === info.id && " · 默认"}
                   <small>

@@ -1,3 +1,4 @@
+import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, test, expect, vi } from "vitest";
 import { Link, model } from "../apps/host/connection.js";
 import { Work } from "../apps/host/work.js";
@@ -96,7 +97,7 @@ test("Pi serializes the four custom protocols with literal credentials", async (
       );
     });
     vi.stubGlobal("fetch", mock);
-    const result = await link.test("fake-secret", "demo", {
+    const result = await link.configureOne("fake-secret", "demo", {
       name: "演练",
       api,
       baseUrl: api.startsWith("anthropic")
@@ -104,6 +105,14 @@ test("Pi serializes the four custom protocols with literal credentials", async (
         : baseUrl,
     });
     expect(result, api).toBe("");
+    expect(mock).not.toHaveBeenCalled();
+    await completeSimple(
+      link.current(),
+      {
+        messages: [{ role: "user", content: "fiction", timestamp: Date.now() }],
+      },
+      { apiKey: link.credential(), maxRetries: 0 },
+    );
     const [url, options] = mock.mock.calls[0];
     expect(String(url).toLowerCase()).toContain(
       baseUrl + "/" + (api.startsWith("google") ? "models/demo:" : "") + path,
@@ -115,7 +124,7 @@ test("Pi serializes the four custom protocols with literal credentials", async (
   }
   expect(link.status().choices).toHaveLength(4);
 });
-test("reject bad addresses and failed tests without replacing a working credential", async () => {
+test("reject bad addresses and failed model discovery without replacing a working credential", async () => {
   const link = new Link("original", async () => true);
   const mock = vi.fn(async () => new Response("Rate limit", { status: 429 }));
   vi.stubGlobal("fetch", mock);
@@ -126,14 +135,16 @@ test("reject bad addresses and failed tests without replacing a working credenti
     "https://example.invalid/?key=a",
   ])
     expect(
-      await link.test("fake", "demo", {
+      await link.configureOne("fake", "demo", {
         api: "openai-completions",
         name: "演练",
         baseUrl,
       }),
     ).toContain("地址");
   expect(mock).not.toHaveBeenCalled();
-  expect(await link.test("fake")).toContain("请求过多");
+  await expect(link.models("fake", { provider: "deepseek" })).rejects.toThrow(
+    "请求过多",
+  );
   expect(link.credential()).toBe("original");
 });
 test("two concurrent runs on one provider, selective clear and explicit switch", async () => {
@@ -142,7 +153,6 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
   const requests: string[] = [];
   vi.stubGlobal("fetch", async (url, opts) => {
     const body = JSON.parse(opts.body);
-    if (opts.body.includes("Reply OK")) return answer("OK");
     const key = new Headers(opts.headers).get("authorization");
     requests.push(key + " " + body.messages.at(-1).content[0].text);
     if (key === "Bearer first")
@@ -151,7 +161,7 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
       );
     return answer("done");
   });
-  await link.test("second");
+  await link.configureOne("second");
   const selected = link.status().id;
   const a = w.start(
     "alpha",
@@ -203,13 +213,13 @@ test("loopback redirect never reaches another origin", async () => {
   try {
     vi.stubGlobal("fetch", noRedirect(fetch));
     const link = new Link("", async () => true);
-    expect(
-      await link.test("fiction", "demo", {
+    await expect(
+      link.models("fiction", {
         name: "test",
         baseUrl: origin(source),
         api: "openai-completions",
       }),
-    ).toBeTruthy();
+    ).rejects.toThrow();
     expect(leaked).toBe(false);
   } finally {
     source.close();

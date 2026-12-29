@@ -7,8 +7,12 @@ import type { ServerResponse } from "node:http";
 import { Notice } from "./folders.js";
 import { discover, userSkills } from "./skills.js";
 import { Work, Occupied } from "./work.js";
-import type { Picture, Config } from "../../packages/protocol/index.js";
-import { presets, type Link } from "./connection.js";
+import type {
+  Picture,
+  Config,
+  ModelOption,
+} from "../../packages/protocol/index.js";
+import { providers, type Link } from "./connection.js";
 const nonce = () => randomBytes(32).toString("hex");
 export async function listen(
   web: string,
@@ -98,31 +102,52 @@ export async function listen(
     if (!options?.cli || !closeCli) throw Error();
     return { path: installCli(options.cli) };
   });
-  api.get("/api/catalog", async () => presets);
-  let testing = false;
+  api.get("/api/catalog", async () => providers);
+  api.post<{ Body: { key: string; config?: Config; edit?: string } }>(
+    "/api/models",
+    async ({ body }) => {
+      if (!link) throw Error();
+      return link.models(body.key, body.config, body.edit);
+    },
+  );
+  let savingModel = false;
   api.post<{
     Body: {
       key: string;
       model: string;
       config?: Config;
+      models?: ModelOption[];
+      edit?: string;
       action?: "default" | "remove";
       id: string;
     };
   }>("/api/model", async (req, res) => {
-    if (!link || testing)
-      return res.code(409).send({ message: "请等待当前测试结束" });
-    testing = true;
+    if (!link || savingModel)
+      return res.code(409).send({ message: "请等待连接保存完成" });
+    savingModel = true;
     try {
       const { action, id, key, model, config } = req.body;
-      if (action === "remove") await work?.stopConnection(id);
+      if (action === "remove")
+        await Promise.all(
+          link.members(id).map((m) => work?.stopConnection(m.id)),
+        );
       const error = action
         ? await link.manage(id, action === "remove")
-        : await link.test(key, model, config);
+        : req.body.models && (config || req.body.edit)
+          ? await link.configure(
+              key,
+              model,
+              config,
+              req.body.models,
+              req.body.edit,
+              (id) => !!work?.usesConnection(id),
+            )
+          : await link.configureOne(key, model, config);
       if (error) return res.code(400).send({ message: error });
       notify();
       return link.status();
     } finally {
-      testing = false;
+      savingModel = false;
     }
   });
   const work = options && new Work(options.data, options.parent, notify);
@@ -134,6 +159,12 @@ export async function listen(
     async ({ body }) => {
       if (!work || !options?.pick) throw Error();
       const { action, id } = body;
+      if (action === "reveal") {
+        if (!work.folders.list().some((folder) => folder.id === id))
+          throw new Notice("项目入口已移除，请重新选择。");
+        options.open(work.folders.resolve(id));
+        return {};
+      }
       if (action === "remove") work.folders.remove(id);
       else if (action === "project" || action === "recent") {
         const pick = options.pick;
@@ -224,9 +255,9 @@ export async function listen(
       !target ||
       target.id !== body.connectionId ||
       target.config.model !== body.model ||
-      testing
+      savingModel
     )
-      throw new Notice("连接已变化或测试中，请核对发送目标");
+      throw new Notice("连接已变化或正在保存，请核对发送目标");
     if (body.id && work.view(body.id).connectionId !== body.previous)
       throw new Notice("会话已切换连接，请重新核对历史");
     const key = body.receipt;
@@ -325,7 +356,7 @@ export async function listen(
           options.data,
           work,
           link,
-          () => testing || closingHost,
+          () => savingModel || closingHost,
         ).catch(() => undefined)
       : undefined;
   return {

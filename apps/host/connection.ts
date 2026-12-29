@@ -1,6 +1,7 @@
+import { discover, validModelId } from "./discovery.js";
+import { Notice } from "./folders.js";
 import { randomUUID } from "node:crypto";
 import {
-  completeSimple,
   getModel,
   getModels,
   getProviders,
@@ -9,6 +10,7 @@ import type { Model, Api } from "@earendil-works/pi-ai";
 import type {
   Connection,
   Config,
+  ModelOption,
   Preset,
 } from "../../packages/protocol/index.js";
 export function noRedirect(fetcher: typeof fetch): typeof fetch {
@@ -50,16 +52,69 @@ function describe(m: Builtin): Preset {
     vision: m.input.includes("image"),
   };
 }
-export const presets = catalog.map(describe);
-type Saved = { id: string; key: string; config: Config };
-function resolve(c: Config): Builtin | undefined {
-  if (!c.api)
-    return catalog.find(
+function template(provider: string) {
+  const all = catalog.filter((m) => m.provider === provider);
+  return all.find((m) => m.api === "openai-completions") ?? all[0];
+}
+export const providers = [...new Set(catalog.map((m) => m.provider))].map(
+  (source) => {
+    const { provider, host } = describe(template(source)!);
+    return { source, provider, host };
+  },
+);
+type Destination = Partial<Config>;
+type BoundConfig = Config & {
+  dynamic?: boolean;
+  context?: number;
+  output?: number;
+};
+type Saved = { id: string; group: string; key: string; config: BoundConfig };
+type Account = {
+  id: string;
+  key: string;
+  models: Pick<Saved, "id" | "config">[];
+};
+function resolve(c: BoundConfig): Builtin | undefined {
+  if (!c.api) {
+    const known = catalog.find(
       (m) =>
         m.provider === c.provider &&
         m.id === c.model &&
         m.baseUrl === c.baseUrl,
     );
+    if (known)
+      return {
+        ...known,
+        input:
+          c.vision === undefined
+            ? known.input
+            : c.vision
+              ? ["text", "image"]
+              : ["text"],
+        contextWindow: c.context ?? known.contextWindow,
+        maxTokens: c.output ?? known.maxTokens,
+      };
+    const base = template(c.provider);
+    if (
+      !c.dynamic ||
+      !base ||
+      base.baseUrl !== c.baseUrl ||
+      !validModelId(c.model)
+    )
+      return;
+    return {
+      provider: c.provider,
+      api: base.api,
+      baseUrl: c.baseUrl,
+      id: c.model,
+      name: c.model,
+      reasoning: false,
+      input: c.vision ? ["text", "image"] : ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: c.context ?? 128000,
+      maxTokens: c.output ?? 8192,
+    };
+  }
   if (
     !protocols.includes(c.api) ||
     !c.name?.trim() ||
@@ -90,8 +145,8 @@ function resolve(c: Config): Builtin | undefined {
     input: c.vision === false ? ["text"] : ["text", "image"],
     reasoning: false,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 128000,
-    maxTokens: 8192,
+    contextWindow: c.context ?? 128000,
+    maxTokens: c.output ?? 8192,
   };
 }
 export class Link {
@@ -111,9 +166,23 @@ export class Link {
           provider: model.provider,
           baseUrl: model.baseUrl,
         };
-    const saved: Saved[] = parsed.connections ?? [
-      { id: "original", key: parsed.key, config: parsed },
-    ];
+    const { key, ...legacy } = parsed;
+    const saved: Saved[] = parsed.accounts
+      ? parsed.accounts.flatMap((account: Account) =>
+          account.models.map((m) => ({
+            ...m,
+            group: account.id,
+            key: account.key,
+          })),
+        )
+      : (parsed.connections ?? [{ id: "original", key, config: legacy }]).map(
+          (s: Saved) => {
+            const { key: ignored, ...config } = s.config as BoundConfig & {
+              key?: string;
+            };
+            return { ...s, config, group: s.id };
+          },
+        );
     this.list = saved.filter((s) => s.key && resolve(s.config));
     this.selected = parsed.selected ?? this.list[0]?.id ?? "";
     this.persistent = true;
@@ -129,9 +198,10 @@ export class Link {
     return this.find(id)?.key ?? "";
   }
   status(): Connection {
-    const choices = this.list.map(({ id, config: c }) => ({
+    const choices = this.list.map(({ id, group, config: c }) => ({
       ...describe(this.current(id)),
       id,
+      group,
       provider: c.name || describe(this.current(id)).provider,
       tools: c.tools,
       api: c.api,
@@ -146,8 +216,14 @@ export class Link {
   }
   private async commit(list: Saved[], selected: string) {
     try {
+      const accounts = new Map<string, Account>();
+      for (const { id, group, key, config } of list) {
+        if (!accounts.has(group))
+          accounts.set(group, { id: group, key, models: [] });
+        accounts.get(group)!.models.push({ id, config });
+      }
       const persistent = await this.save(
-        JSON.stringify({ connections: list, selected }),
+        JSON.stringify({ accounts: [...accounts.values()], selected }),
       );
       if (!persistent && this.persistent && list.length <= this.list.length)
         return "系统凭据保护不可用，原连接未更改";
@@ -159,75 +235,147 @@ export class Link {
       return "无法保存，请检查系统凭据保护和目录权限";
     }
   }
+  members(id: string) {
+    const group = this.find(id)?.group;
+    return this.list.filter((s) => s.group === group);
+  }
   async manage(id: string, remove: boolean) {
-    if (!this.find(id)) return "连接已移除";
-    const list = this.list.filter((s) => !remove || s.id !== id);
+    const account = this.find(id);
+    if (!account) return "连接已移除";
+    const list = this.list.filter((s) => !remove || s.group !== account.group);
     return this.commit(
       list,
-      !remove ? id : this.selected === id ? "" : this.selected,
+      !remove
+        ? id
+        : list.some((s) => s.id === this.selected)
+          ? this.selected
+          : "",
     );
   }
-  async test(key: string, id: string = this.current().id, input?: Config) {
-    if (
-      typeof key !== "string" ||
-      !key.trim() ||
-      key.length > 4096 ||
-      /[\r\n]/.test(key)
-    )
-      return "请输入 API Key";
-    const uid = randomUUID();
-    const found = catalog.find(
-      (m) => m.id === id && (!input?.provider || input.provider === m.provider),
-    );
-    let config: Config;
+  private destination(
+    input: Destination | undefined,
+    existing: Saved | undefined,
+    group: string,
+  ) {
+    if (existing) return existing.config;
     if (input?.api) {
       const { api, name, baseUrl, vision, tools } = input;
-      config = {
-        provider: "custom-" + uid,
+      if (!name || !baseUrl) throw new Notice("请检查名称、协议和地址");
+      const c = {
+        provider: "custom-" + group,
         api,
         name,
         baseUrl,
-        model: id,
         vision,
         tools,
+        model: "probe",
       };
-    } else if (found)
-      config = { provider: found.provider, model: id, baseUrl: found.baseUrl };
-    else return "模型不可用";
-    let target;
-    try {
-      target = resolve(config);
-    } catch {}
-    if (!target)
-      return "请检查名称、协议、模型 ID 和地址，非本机地址须使用 HTTPS";
-    key = key.trim();
-    try {
-      const answer = await completeSimple(
-        target,
-        {
-          messages: [
-            { role: "user", content: "Reply OK", timestamp: Date.now() },
-          ],
-        },
-        { apiKey: key, signal: AbortSignal.timeout(30000), maxRetries: 0 },
-      );
-      if (
-        answer.stopReason === "error" ||
-        !answer.content.some((c) => c.type === "text" && c.text.trim())
-      ) {
-        const error = answer.errorMessage || "";
-        if (/401|403|authentication|api.key/i.test(error))
-          return "鉴权失败，请检查 API Key";
-        if (/429|rate limit/i.test(error)) return "请求过多，请稍后重试";
-        if (/model.*(not found|exist|available)/i.test(error))
-          return "模型不可用";
-        if (/40[045]|protocol|JSON/i.test(error) || !error)
-          return "请检查地址、协议和模型 ID";
-        return "验证失败，请检查网络和服务状态";
-      }
-    } catch {
-      return "连接失败，请检查网络";
+      try {
+        if (resolve(c)) return c;
+      } catch {}
+      throw new Notice("请检查名称、协议和地址，非本机地址须使用 HTTPS");
     }
-    return this.commit([...this.list, { id: uid, key, config }], uid);
+    const base = input?.provider && template(input.provider);
+    if (!base) throw new Notice("服务商不可用");
+    return { provider: base.provider, model: base.id, baseUrl: base.baseUrl };
+  }
+  private secret(key: string, existing?: Saved) {
+    const value = existing?.key ?? key;
+    if (
+      typeof value !== "string" ||
+      !value.trim() ||
+      value.length > 4096 ||
+      /[\r\n]/.test(value)
+    )
+      throw new Notice("请输入 API Key");
+    return value.trim();
+  }
+  async models(key: string, config?: Destination, edit?: string) {
+    const existing = edit ? this.find(edit) : undefined;
+    if (edit && !existing) throw new Notice("连接已移除");
+    const base = this.destination(config, existing, "probe");
+    const target = base.api ? resolve(base)! : template(base.provider)!;
+    const rows = await discover(target, this.secret(key, existing));
+    return rows.map((m) => {
+      const known =
+        !base.api &&
+        catalog.find((c) => c.provider === base.provider && c.id === m.id);
+      return {
+        ...m,
+        vision: m.vision ?? (known ? known.input.includes("image") : undefined),
+      };
+    });
+  }
+  async configureOne(
+    key: string,
+    id: string = this.current().id,
+    input?: Config,
+  ) {
+    const provider = catalog.find((m) => m.id === id)?.provider;
+    if (!input && !provider) return "模型不可用";
+    return this.configure(key, id, input ?? { provider }, [{ id }]);
+  }
+  async configure(
+    key: string,
+    id: string,
+    input: Destination | undefined,
+    models: ModelOption[],
+    edit?: string,
+    inUse?: (id: string) => boolean,
+  ) {
+    const existing = edit ? this.find(edit) : undefined;
+    if (edit && !existing) return "连接已移除";
+    if (
+      !Array.isArray(models) ||
+      !models.length ||
+      models.some((m) => !validModelId(m?.id)) ||
+      new Set(models.map((m) => m.id)).size !== models.length ||
+      !models.some((m) => m.id === id)
+    )
+      return "请选择模型和默认模型";
+    const group = existing?.group ?? randomUUID();
+    let base: BoundConfig;
+    try {
+      key = this.secret(key, existing);
+      base = this.destination(input, existing, group);
+    } catch (e) {
+      return e instanceof Notice ? e.message : "请检查连接配置";
+    }
+    const previous = existing ? this.members(existing.id) : [];
+    const unchanged = new Map(previous.map((s) => [s.config.model, s]));
+    if (
+      previous.some(
+        (s) => !models.some((m) => m.id === s.config.model) && inUse?.(s.id),
+      )
+    )
+      return "模型正在使用，请先停止对应任务";
+    const next: Saved[] = [];
+    for (const m of models) {
+      const old = unchanged.get(m.id);
+      const known =
+        !base.api &&
+        catalog.find((c) => c.provider === base.provider && c.id === m.id);
+      const limit = (n?: number) =>
+        n && Number.isSafeInteger(n) && n > 0 && n <= 100000000 ? n : undefined;
+      const config: BoundConfig = {
+        ...(old?.config ??
+          (known
+            ? { provider: known.provider, model: m.id, baseUrl: known.baseUrl }
+            : { ...base, model: m.id, dynamic: !base.api })),
+        vision: base.api
+          ? base.vision
+          : typeof m.vision === "boolean"
+            ? m.vision
+            : old?.config.vision,
+        context: limit(m.context) ?? old?.config.context,
+        output: limit(m.output) ?? old?.config.output,
+      };
+      if (!resolve(config)) return "模型不可用";
+      next.push({ id: old?.id ?? randomUUID(), group, key, config });
+    }
+    return this.commit(
+      [...this.list.filter((s) => s.group !== group), ...next],
+      next.find((s) => s.config.model === id)!.id,
+    );
   }
 }

@@ -34,9 +34,8 @@ const provider = createServer(async (req, res) => {
   const skill = raw.match(
     /<location>([^<]*weekly-report[^<]*)<\/location>/,
   )?.[1];
-  const reply = raw.includes("Reply OK")
-    ? answer("OK")
-    : ++count === 1
+  const reply =
+    ++count === 1
       ? answer("", { command: "rm demo.txt" }, "bash")
       : count === 2
         ? answer("", { command: "luban-fake-dependency" }, "bash")
@@ -64,11 +63,13 @@ try {
   await page
     .getByLabel("Base URL")
     .fill("http://127.0.0.1:" + provider.address().port + "/v1");
-  await page.getByLabel("模型 ID").fill("demo");
   await page.getByLabel("API Key").fill("fake-secret");
-  await page.getByText("测试并保存").click();
+  await page.getByText("手动添加模型").click();
+  await page.getByLabel("模型 ID").fill("demo");
+  await page.getByRole("button", { name: "添加", exact: true }).click();
+  await page.locator(".modelForm button[type=submit]").click();
   await page
-    .locator('button.model[title*="已验证 · 已保存"]')
+    .locator('button.model[title*="已保存"]')
     .waitFor({ timeout: 10000 });
   assert(existsSync(file));
   const original = instance().pid;

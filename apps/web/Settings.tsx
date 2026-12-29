@@ -1,6 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "./client.js";
-import type { Connection, Preset } from "../../packages/protocol/index.js";
+import { Icon } from "./Icon.js";
+import "./settings.css";
+import type {
+  State,
+  Connection,
+  Preset,
+  Provider,
+  ModelOption,
+} from "../../packages/protocol/index.js";
 const protocols = [
   ["openai-completions", "OpenAI Chat Completions", "https://example.org/v1"],
   ["openai-responses", "OpenAI Responses", "https://api.openai.com/v1"],
@@ -11,249 +19,859 @@ const protocols = [
     "https://generativelanguage.googleapis.com/v1beta",
   ],
 ];
-export function Settings({
-  add = false,
-  info,
-  close,
-  select,
-  running,
-}: {
-  add?: boolean;
-  info: Connection;
-  close: () => void;
+
+const pages = [
+  ["模型", "models", "管理模型连接，选择新对话默认使用的模型。"],
+  ["外观", "sun", "选择适合你的工作台配色。"],
+  ["工作区", "folder", "管理未选择项目时的文件保存位置。"],
+  ["技能", "skills", "查看可用技能，或在本机添加自己的技能。"],
+  ["命令行", "terminal", "从终端启动任务，或在工作台继续处理。"],
+] as const;
+type SettingsProps = {
+  state: State;
+  add: boolean;
+  library: {
+    skills: { name: string; description: string }[];
+    warnings: string[];
+  };
+  theme: "light" | "dark";
+  act: (url: string, body?: object) => Promise<void>;
+  pending: boolean;
+  notice?: string;
   select: (id: string) => void;
-  running: boolean;
-}) {
-  const [catalog, load] = useState<Preset[]>([]),
-    [search, filter] = useState(""),
-    [choice, choose] = useState("deepseek-flash"),
-    [key, set] = useState(""),
-    [error, warn] = useState(""),
-    [busy, wait] = useState(false),
-    [custom, toggle] = useState(false),
-    [api, protocol] = useState(protocols[0][0]),
-    [address, url] = useState("");
-  useEffect(() => {
-    request("/catalog")
-      .then(load)
-      .catch(() => warn("目录读取失败"));
-  }, []);
-  const value = (m: Preset) =>
-    ["deepseek", "openai"].includes(m.source)
-      ? m.model
-      : m.source + ":" + m.model;
-  const matches = catalog.filter((m) =>
-    (m.provider + " " + m.model).toLowerCase().includes(search.toLowerCase()),
+  close: () => void;
+};
+
+export function Settings({
+  state,
+  add,
+  library,
+  theme,
+  act,
+  pending,
+  notice,
+  select,
+  close,
+}: SettingsProps) {
+  const [page, go] = useState<(typeof pages)[number]>(pages[0]);
+  const [saving, wait] = useState(false);
+  const locked = saving || pending;
+  const [title, , subtitle] = page;
+  return (
+    <main className="preferences">
+      <div className="prefRail">
+        <button className="backToDesk" disabled={locked} onClick={close}>
+          <Icon name="back" />
+          返回应用
+        </button>
+        <div className="prefLinks" role="navigation" aria-label="设置">
+          {pages.map((item) => (
+            <button
+              key={item[0]}
+              disabled={locked}
+              aria-current={page === item ? "page" : undefined}
+              onClick={() => go(item)}
+            >
+              <Icon name={item[1]} />
+              {item[0]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="prefScroll" key={title}>
+        <div className="prefBody">
+          <h2>{title}</h2>
+          <p className="prefLead">{subtitle}</p>
+          {notice && <div role="status">{notice}</div>}
+          {title === "模型" && (
+            <Models
+              info={state.connection}
+              add={add}
+              running={!!state.view?.running}
+              select={select}
+              close={close}
+              busy={locked}
+              wait={wait}
+            />
+          )}
+          {title === "外观" && (
+            <div className="prefRow">
+              <div>
+                <h3>颜色模式</h3>
+                <p>更改后立即生效。</p>
+              </div>
+              <div className="themeOptions">
+                {(["light", "dark"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    disabled={locked}
+                    aria-pressed={theme === mode}
+                    onClick={() => act("theme", { theme: mode })}
+                  >
+                    <span className="miniDesk" data-palette={mode}>
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    {mode === "light" ? "浅色" : "深色"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {title === "工作区" && (
+            <>
+              <div className="prefRow">
+                <div>
+                  <h3>默认位置</h3>
+                  <p>{state.parent}</p>
+                </div>
+                <button
+                  disabled={locked}
+                  onClick={() => act("folder", { action: "parent" })}
+                >
+                  更改
+                </button>
+              </div>
+              <p className="prefNote">
+                不在项目中工作时，新对话共用此位置下的「默认项目」文件夹。更改位置不会移动已有文件。
+              </p>
+            </>
+          )}
+          {title === "技能" && (
+            <>
+              <div className="prefRow">
+                <div>
+                  <h3>用户技能</h3>
+                  <p>仅添加可信的技能文件夹，返回工作台时重新加载。</p>
+                </div>
+                <button disabled={locked} onClick={() => act("skills")}>
+                  <Icon name="folder" />
+                  打开用户技能目录
+                </button>
+              </div>
+              {library.warnings.map((w, i) => (
+                <p role="alert" key={i}>
+                  {w}
+                </p>
+              ))}
+              {library.skills.map((s) => (
+                <div className="prefRow" key={s.name}>
+                  <div>
+                    <h3>{s.name}</h3>
+                    <p>{s.description}</p>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+          {title === "命令行" && (
+            <div className="prefRow">
+              <div>
+                <h3>命令行入口</h3>
+                {state.cli ? (
+                  <>
+                    <p>在终端运行以下命令查看帮助。</p>
+                    <pre>{'"' + state.cli + '" --help'}</pre>
+                    <button disabled={locked} onClick={() => act("enable-cli")}>
+                      在 ~/.local/bin 启用命令行入口
+                    </button>
+                  </>
+                ) : (
+                  <p>本机通道不可用，请重启应用。</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
   );
-  const preset = matches.find((m) => value(m) === choice) ?? matches[0];
+}
+
+const capabilityText = (value?: boolean) =>
+  value === undefined ? "待验证" : value ? "支持" : "不支持";
+
+function Models({
+  info,
+  add,
+  running,
+  select,
+  close,
+  busy,
+  wait,
+}: Pick<SettingsProps, "add" | "select" | "close"> & {
+  info: Connection;
+  running: boolean;
+  busy: boolean;
+  wait: (value: boolean) => void;
+}) {
+  const [adding, expand] = useState(add || !info.choices.length);
+  const [editing, edit] = useState<string>();
+  const groups = new Map<string, Preset[]>();
+  for (const m of info.choices) {
+    const group = m.group ?? m.id!;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(m);
+  }
+  const [error, warn] = useState("");
   async function save(body: object) {
     wait(true);
     warn("");
     try {
       const result: Connection = await request("/model", body);
-      set("");
       if (!("action" in body) && !running) select(result.id!);
       close();
     } catch (e) {
-      warn("验证失败 · " + String(e));
+      warn(("action" in body ? "操作失败" : "保存失败") + " · " + String(e));
     } finally {
       wait(false);
     }
   }
+  const editor = adding || editing || !info.choices.length;
+  if (editor)
+    return (
+      <ModelForm
+        key={editing ?? "new"}
+        existing={editing ? groups.get(editing) : undefined}
+        accounts={Array.from(groups.values(), (v) => v[0])}
+        manage={edit}
+        defaultId={info.id}
+        busy={busy}
+        wait={wait}
+        save={save}
+        error={error}
+        reset={() => warn("")}
+        cancel={() => {
+          if (add || !info.choices.length) close();
+          else {
+            edit(undefined);
+            expand(false);
+            warn("");
+          }
+        }}
+      />
+    );
+  return (
+    <>
+      {Array.from(groups, ([group, items]) => {
+        const first = items[0];
+        return (
+          <div key={group} className="accountPanel">
+            <div className="accountHead">
+              <div className="connectionInfo">
+                <h3>
+                  {first.provider}
+                  {first.api && <small>自定义</small>}
+                  {info.choices.some(
+                    (m) =>
+                      m.group !== first.group && m.provider === first.provider,
+                  ) && <small>{group.slice(0, 6)}</small>}
+                </h3>
+                <div className="connectionMeta">
+                  <span>{info.persistent ? "已保存" : "仅本次"}</span> ·{" "}
+                  {first.host}
+                </div>
+              </div>
+              <div className="connectionActions">
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    warn("");
+                    edit(group);
+                  }}
+                >
+                  管理模型
+                </button>
+                <button
+                  className="clearConnection"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "清除此连接的凭据和全部 " +
+                          items.length +
+                          " 个模型，并停止相关任务？历史和文件将保留。",
+                      )
+                    )
+                      void save({ action: "remove", id: first.id });
+                  }}
+                >
+                  清除连接
+                </button>
+              </div>
+            </div>
+            {items.map((c) => (
+              <div className="accountModel" key={c.id}>
+                <div className="connectionInfo">
+                  <h3>
+                    {c.model}
+                    {c.id === info.id && <small>默认</small>}
+                  </h3>
+                  <p>
+                    工具{capabilityText(c.tools)} · 图片
+                    {capabilityText(c.vision)}
+                  </p>
+                </div>
+                <div className="connectionActions">
+                  <button
+                    disabled={busy || running}
+                    onClick={() => {
+                      select(c.id!);
+                      close();
+                    }}
+                  >
+                    本次使用
+                  </button>
+                  {c.id !== info.id && (
+                    <button
+                      disabled={busy}
+                      onClick={() => save({ action: "default", id: c.id })}
+                    >
+                      设为默认
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      <button
+        className="addModel"
+        disabled={busy}
+        onClick={() => {
+          warn("");
+          expand(true);
+        }}
+      >
+        <Icon name="plus" />
+        添加模型服务
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+function ModelForm({
+  accounts,
+  manage,
+  existing,
+  defaultId,
+  busy,
+  wait,
+  save,
+  error,
+  reset,
+  cancel,
+}: {
+  accounts: Preset[];
+  manage: (group: string) => void;
+  existing?: Preset[];
+  defaultId?: string;
+  busy: boolean;
+  wait: (value: boolean) => void;
+  save: (body: object) => Promise<void>;
+  error: string;
+  reset: () => void;
+  cancel: () => void;
+}) {
+  const account = existing?.[0];
+  const [catalog, load] = useState<Provider[]>([]);
+  const [failed, fail] = useState(false);
+  const [source, provider] = useState("deepseek");
+  const [custom, toggle] = useState(false);
+  const [api, protocol] = useState(protocols[0][0]);
+  const [address, url] = useState("");
+  const [name, rename] = useState("");
+  const [key, set] = useState("");
+  const [rows, list] = useState<ModelOption[]>(
+    () => existing?.map((m) => ({ id: m.model, vision: m.vision })) ?? [],
+  );
+  const [checked, check] = useState<string[]>(
+    () => existing?.map((m) => m.model) ?? [],
+  );
+  const [primary, choose] = useState(
+    existing?.find((m) => m.id === defaultId)?.model ?? account?.model ?? "",
+  );
+  const [manual, showManual] = useState(false);
+  const [entry, type] = useState("");
+  const [picker, pick] = useState<{
+    models: ModelOption[];
+    initial: string[];
+  }>();
+  const [loading, fetching] = useState(false);
+  const [message, notify] = useState("");
+  const manualInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!account)
+      request("/catalog")
+        .then(load)
+        .catch(() => fail(true));
+  }, []);
+  const current = catalog.find((p) => p.source === source);
+  const ready =
+    !!account ||
+    (!!key.trim() && (custom ? !!address.trim() && !!name.trim() : !!current));
+  const config = custom
+    ? { name, baseUrl: address, api }
+    : { provider: source };
+  function clearModels() {
+    list([]);
+    check([]);
+    choose("");
+    cancelManual();
+    notify("");
+    reset();
+  }
+  function clearKey() {
+    set("");
+    clearModels();
+  }
+  function selectModels(ids: string[]) {
+    check(ids);
+    if (!ids.includes(primary)) choose(ids[0] ?? "");
+    reset();
+  }
+  async function discoverModels() {
+    if (!ready || busy) return;
+    wait(true);
+    fetching(true);
+    notify("");
+    reset();
+    try {
+      const models: ModelOption[] = await request(
+        "/models",
+        account ? { edit: account.id } : { config, key },
+      );
+      if (!models.length) notify("没有发现可用的对话模型，可手动添加模型 ID。");
+      else pick({ models, initial: models.map((m) => m.id) });
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      fetching(false);
+      wait(false);
+    }
+  }
+  function cancelManual() {
+    type("");
+    showManual(false);
+  }
+  function addManual() {
+    const id = entry.trim();
+    if (!id) return;
+    if (!rows.some((m) => m.id === id)) list([...rows, { id }]);
+    if (!checked.includes(id)) selectModels([...checked, id]);
+    cancelManual();
+    notify("");
+  }
+  const removed =
+    existing?.filter((m) => !checked.includes(m.model)).length ?? 0;
   return (
     <form
+      className="modelForm"
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy || !ready || picker) return;
+        if (entry.trim()) {
+          addManual();
+          return;
+        }
+        if (!checked.length) return;
         const form = new FormData(e.currentTarget);
-        const capability = (name: string) =>
-          form.get(name) === "unknown" ? undefined : form.get(name) === "yes";
+        const capability = (k: string) =>
+          form.get(k) === "unknown" ? undefined : form.get(k) === "yes";
         void save({
-          key,
-          model: custom ? form.get("model") : preset.model,
-          config: custom
-            ? {
-                name: form.get("name"),
-                baseUrl: address,
-                api,
-                vision: capability("vision"),
-                tools: capability("tools"),
-              }
-            : { provider: preset.source },
+          ...(account
+            ? { edit: account.id }
+            : {
+                key,
+                config: custom
+                  ? {
+                      ...config,
+                      vision: capability("vision"),
+                      tools: capability("tools"),
+                    }
+                  : config,
+              }),
+          model: primary,
+          models: rows.filter((m) => checked.includes(m.id)),
         });
       }}
     >
-      <h2>设置模型</h2>
-      {!add &&
-        info.choices.map((c) => (
-          <div className="linkRow" key={c.id}>
-            <b>
-              {c.provider} · {c.model} · {c.host}
-            </b>
-            <p>
-              文本已验证 · {c.id === info.id ? "默认" : "已配置"} ·{" "}
-              {c.id?.slice(0, 8)} · 工具
-              {c.tools === false ? "不支持" : c.tools ? "支持" : "待验证"} ·
-              图片
-              {c.vision === false ? "不支持" : c.vision ? "支持" : "待验证"}
-            </p>
-            <button
-              type="button"
-              disabled={busy || running}
-              onClick={() => {
-                select(c.id!);
-                close();
-              }}
-            >
-              本次使用
-            </button>
-            {c.id !== info.id && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => save({ action: "default", id: c.id })}
-              >
-                设为默认
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (
-                  confirm(
-                    "清除此凭据并停止使用它的所有活动任务？历史和文件将保留。",
-                  )
-                )
-                  void save({ action: "remove", id: c.id });
-              }}
-            >
-              清除连接
-            </button>
-          </div>
-        ))}
-      <h3>添加服务商</h3>
       <fieldset disabled={busy}>
-        <button
-          type="button"
-          className={!custom ? "active" : ""}
-          onClick={() => {
-            toggle(false);
-            set("");
-          }}
-        >
-          Pi 目录
-        </button>
-        <button
-          type="button"
-          className={custom ? "active" : ""}
-          onClick={() => {
-            toggle(true);
-            set("");
-          }}
-        >
-          自定义 API
-        </button>
-        {custom ? (
-          <>
-            <label>
-              显示名
-              <input name="name" required maxLength={64} />
-            </label>
-            <label>
-              协议
-              <select
-                value={api}
-                onChange={(e) => {
-                  protocol(e.target.value);
-                  set("");
-                }}
-              >
-                {protocols.map(([id, title]) => (
-                  <option key={id} value={id}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Base URL
-              <input
-                type="url"
-                required
-                value={address}
-                placeholder={protocols.find((p) => p[0] === api)![2]}
-                onChange={(e) => {
-                  url(e.target.value);
-                  set("");
-                }}
-              />
-            </label>
-            <label>
-              模型 ID
-              <input required name="model" />
-            </label>
-            {["tools", "vision"].map((k) => (
-              <label key={k}>
-                {k === "tools" ? "工具调用" : "图片输入"}
-                <select name={k}>
-                  <option value="unknown">未知，允许尝试</option>
-                  <option value="yes">支持</option>
-                  <option value="no">不支持</option>
-                </select>
-              </label>
-            ))}
-          </>
+        {account ? (
+          <div className="connectionInfo">
+            <h3>{account.provider}</h3>
+            <p>{account.host} · 使用已配置的 API Key</p>
+          </div>
         ) : (
           <>
-            <input
-              type="search"
-              placeholder="搜索服务商或模型"
-              value={search}
-              onChange={(e) => {
-                filter(e.target.value);
-                set("");
-              }}
-            />
-            <label>
-              服务商与模型
-              <select
-                value={preset ? value(preset) : ""}
-                onChange={(e) => {
-                  choose(e.target.value);
-                  set("");
+            <div className="modeBar">
+              <div className="modeSwitch">
+                {["内置服务商", "自定义 API"].map((label, i) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={custom === !!i}
+                    onClick={() => {
+                      if (custom !== !!i) {
+                        toggle(!!i);
+                        clearKey();
+                        showManual(false);
+                      }
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className={custom ? "customFields" : "modelGrid"}>
+              {" "}
+              {custom ? (
+                <>
+                  <div className="modelGrid">
+                    <label>
+                      显示名
+                      <input
+                        required
+                        maxLength={64}
+                        placeholder="连接名称"
+                        value={name}
+                        onChange={(e) => rename(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      协议
+                      <select
+                        value={api}
+                        onChange={(e) => {
+                          protocol(e.target.value);
+                          clearKey();
+                        }}
+                      >
+                        {protocols.map(([id, title]) => (
+                          <option key={id} value={id}>
+                            {title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Base URL
+                    <input
+                      type="url"
+                      required
+                      value={address}
+                      placeholder={protocols.find((p) => p[0] === api)![2]}
+                      onChange={(e) => {
+                        url(e.target.value);
+                        clearKey();
+                      }}
+                    />
+                  </label>
+                </>
+              ) : (
+                <div>
+                  <label>
+                    服务商
+                    <select
+                      value={source}
+                      onChange={(e) => {
+                        provider(e.target.value);
+                        clearKey();
+                      }}
+                    >
+                      {catalog.map((p) => (
+                        <option key={p.source} value={p.source}>
+                          {p.provider}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="modelHost">
+                    {current
+                      ? "发送至 " + current.host
+                      : failed
+                        ? "目录读取失败"
+                        : "正在读取服务商…"}
+                  </p>
+                </div>
+              )}
+              <label>
+                API Key
+                <input
+                  type="password"
+                  autoComplete="off"
+                  placeholder="粘贴 API 密钥"
+                  value={key}
+                  onChange={(e) => {
+                    set(e.target.value);
+                    clearModels();
+                  }}
+                />
+              </label>
+            </div>{" "}
+          </>
+        )}
+        {!custom &&
+          !account &&
+          !key &&
+          accounts
+            .filter((a) => a.source === source)
+            .map((a) => (
+              <button
+                type="button"
+                key={a.id}
+                className="reuseAccount"
+                onClick={() => {
+                  reset();
+                  manage(a.group ?? a.id!);
                 }}
               >
-                {matches.map((m) => (
-                  <option key={value(m)} value={value(m)}>
-                    {m.provider} · {m.model}
+                使用已保存的 {a.provider} 连接
+                {accounts.filter((other) => other.source === source).length > 1
+                  ? " · " + a.group?.slice(0, 6)
+                  : ""}
+              </button>
+            ))}
+        <div className="discoverBar">
+          <h3>
+            可用模型
+            {rows.length > 0 && (
+              <small>
+                已选 {checked.length} / {rows.length}
+              </small>
+            )}
+          </h3>
+          <button type="button" disabled={!ready} onClick={discoverModels}>
+            {loading ? "获取中…" : "获取可用模型"}
+          </button>
+        </div>
+        {message && <p role="alert">{message}</p>}
+        {rows.length > 0 && (
+          <button
+            type="button"
+            className="modelSummary"
+            onClick={() => pick({ models: rows, initial: checked })}
+          >
+            <span>
+              {checked.length
+                ? checked.slice(0, 3).join("、") +
+                  (checked.length > 3 ? "…" : "")
+                : "尚未选择模型"}
+            </span>
+            选择模型 <Icon name="down" />
+          </button>
+        )}
+        <div className="modelExtras">
+          {" "}
+          {!manual ? (
+            <button
+              className="manualToggle"
+              type="button"
+              onClick={() => {
+                showManual(true);
+                requestAnimationFrame(() => manualInput.current?.focus());
+              }}
+            >
+              <Icon name="plus" />
+              手动添加模型
+            </button>
+          ) : (
+            <div className="manualEntry">
+              <input
+                ref={manualInput}
+                aria-label="模型 ID"
+                placeholder="输入模型 ID"
+                value={entry}
+                onChange={(e) => type(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    cancelManual();
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addManual();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={!entry.trim()}
+                onClick={addManual}
+              >
+                添加
+              </button>
+              <button
+                type="button"
+                aria-label="取消手动添加"
+                onClick={cancelManual}
+              >
+                取消
+              </button>
+            </div>
+          )}
+          {checked.length > 0 && (
+            <label className="primaryChoice">
+              默认模型
+              <select value={primary} onChange={(e) => choose(e.target.value)}>
+                {checked.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
                   </option>
                 ))}
               </select>
             </label>
-            <p>{preset ? "发送至 " + preset.host + "。" : "没有匹配的模型"}</p>
-          </>
+          )}
+        </div>{" "}
+        {custom && (
+          <details>
+            <summary>高级设置</summary>
+            <div className="modelGrid">
+              {["tools", "vision"].map((k) => (
+                <label key={k}>
+                  {k === "tools" ? "工具调用" : "图片输入"}
+                  <select name={k}>
+                    <option value="unknown">未知，允许尝试</option>
+                    <option value="yes">支持</option>
+                    <option value="no">不支持</option>
+                  </select>
+                </label>
+              ))}
+            </div>
+          </details>
         )}
-        <p>
-          测试会发送简短文本，可能产生少量费用。保存为新默认连接，旧凭据可单独清除。系统保护不可用时仅本次有效。
+        {removed > 0 && (
+          <p className="prefNote">
+            保存后将停用 {removed} 个原模型，相关历史会话需重选模型。
+          </p>
+        )}
+        <p className="prefNote">
+          {!checked.length && "获取列表后，勾选要在工作台使用的模型。"}
+          系统保护不可用时，密钥仅本次有效。
         </p>
-        <label>
-          API Key
-          <input
-            type="password"
-            autoComplete="off"
-            value={key}
-            placeholder="粘贴密钥"
-            onChange={(e) => set(e.target.value)}
-          />
-        </label>
-        <p role="alert">{error}</p>
-        <button type="submit" disabled={!key.trim() || (!custom && !preset)}>
-          {busy ? "正在验证…" : "测试并保存"}
-        </button>
-        <button type="button" onClick={close}>
-          返回
-        </button>
+        {error && <p role="alert">{error}</p>}
+        <div className="formActions">
+          <button type="button" onClick={cancel}>
+            取消
+          </button>
+          <button
+            type="submit"
+            disabled={!ready || !checked.length || !!entry.trim()}
+          >
+            {busy && !loading ? "保存中…" : "保存"}
+          </button>
+        </div>
       </fieldset>
+      {picker && (
+        <ModelDialog
+          models={picker.models}
+          initial={picker.initial}
+          close={() => pick(undefined)}
+          update={(ids) => {
+            list(picker.models);
+            selectModels(ids);
+            pick(undefined);
+          }}
+        />
+      )}
     </form>
+  );
+}
+
+function ModelDialog({
+  models,
+  initial,
+  close,
+  update,
+}: {
+  models: ModelOption[];
+  initial: string[];
+  close: () => void;
+  update: (ids: string[]) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, filter] = useState("");
+  const [selected, setSelected] = useState(() => new Set(initial));
+  const visible = models.filter((m) =>
+    m.id.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const all = selected.size === models.length;
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      className="modelDialog"
+      ref={dialog}
+      aria-labelledby="choose-models"
+      onCancel={close}
+    >
+      <div className="dialogTitle">
+        <h3 id="choose-models">选择模型</h3>
+        <button type="button" aria-label="关闭" onClick={close}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <p>勾选要在工作台使用的模型。</p>
+      <div className="modelSearch">
+        <input
+          type="search"
+          aria-label="搜索模型"
+          placeholder="搜索模型"
+          value={query}
+          onChange={(e) => filter(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+          }}
+        />
+        <button
+          type="button"
+          onClick={() =>
+            setSelected(new Set(all ? [] : models.map((m) => m.id)))
+          }
+        >
+          {all ? "取消全选" : "全选"}
+        </button>
+      </div>
+      <div className="modelChoices">
+        {visible.map((m) => (
+          <label key={m.id}>
+            <input
+              type="checkbox"
+              aria-label={m.id}
+              checked={selected.has(m.id)}
+              onChange={(e) => {
+                const next = new Set(selected);
+                if (e.target.checked) next.add(m.id);
+                else next.delete(m.id);
+                setSelected(next);
+              }}
+            />
+            <span>{m.id}</span>
+            {m.vision && <small>图片</small>}
+          </label>
+        ))}
+        {!visible.length && <p>没有匹配的模型</p>}
+      </div>
+      <div className="formActions">
+        <small aria-live="polite">
+          已选 {selected.size} / {models.length}
+        </small>
+        <button type="button" onClick={close}>
+          取消
+        </button>
+        <button type="button" onClick={() => update([...selected])}>
+          保存
+        </button>
+      </div>
+    </dialog>
   );
 }

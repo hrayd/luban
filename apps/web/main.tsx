@@ -1,6 +1,9 @@
 import { defaultFolder as preview } from "../default-folder.js";
 import { connect, request, subscribe } from "./client.js";
 import { basename, Workspace, ModelPicker } from "./Selectors.js";
+import { SessionList } from "./SessionList.js";
+import { SessionOptions } from "./SessionOptions.js";
+import { ContextMeter } from "./ContextMeter.js";
 import { Icon } from "./Icon.js";
 import { Message } from "./Message.js";
 import { Settings } from "./Settings.js";
@@ -46,9 +49,8 @@ function Desk() {
   const [project, choose] = useState<{ id: string; cwd: string }>();
   const [owner, occupied] = useState<string>();
   const [prepared, prepare] = useState<{ id: string; cwd: string }>();
+  const sendButton = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const [filter, filterBy] = useState("");
-  const options = useRef<HTMLDialogElement>(null);
   const [collapsed, collapse] = useState(
     () => matchMedia("(max-width: 680px)").matches,
   );
@@ -134,12 +136,8 @@ function Desk() {
         /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd)))
     : !project;
   const firstUse = !state.history.some((h) => h.cwd === cwd);
-  const newTarget =
-    selected &&
-    !state.history.some((h) => h.cwd === cwd && h.connectionId === selected.id);
   const composing = !!draft.trim() || !!picture;
   const showTrust = !v && firstUse && !project && (composing || !!prepared);
-  const showDestination = selected && (switching || (newTarget && composing));
 
   async function add(file: File) {
     wait(true);
@@ -260,6 +258,23 @@ function Desk() {
       wait(false);
     }
   }
+  if (settings)
+    return (
+      <Settings
+        state={state}
+        add={settings === "add"}
+        library={library}
+        theme={theme}
+        act={act}
+        pending={busy}
+        notice={offline ? "连接中断，正在重新连接。" : error || state.warning}
+        select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
+        close={() => {
+          show(false);
+          void refresh();
+        }}
+      />
+    );
   return (
     <main className={collapsed ? "collapsed" : ""}>
       {!collapsed && (
@@ -285,58 +300,22 @@ function Desk() {
         >
           <Icon name="folder" /> 打开项目
         </button>
-        {state.projects.length > 0 && (
-          <details open>
-            <summary>最近项目</summary>
-            {state.projects.map((f) => (
-              <div className="recent" key={f.id}>
-                <button
-                  title={f.cwd}
-                  disabled={busy}
-                  onClick={() => openRecent(f)}
-                >
-                  {f.cwd.split(/[\\/]/).at(-1)}
-                </button>
-                <button
-                  title="仅移除快捷入口，文件保留"
-                  onClick={() => {
-                    if (project?.id === f.id) choose(undefined);
-                    void act("folder", { action: "remove", id: f.id });
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </details>
-        )}
-        <input
-          type="search"
-          aria-label="按标题筛选"
-          placeholder="搜索会话"
-          value={filter}
-          onChange={(e) => filterBy(e.target.value)}
+        <SessionList
+          projects={state.projects}
+          history={state.history}
+          active={v?.id}
+          busy={busy}
+          select={(id) => {
+            closeDrawer();
+            select(id);
+          }}
+          start={openRecent}
+          reveal={(id) => act("folder", { action: "reveal", id })}
+          remove={(id) => {
+            if (project?.id === id) choose(undefined);
+            void act("folder", { action: "remove", id });
+          }}
         />
-        <nav>
-          {state.history
-            .filter((h) =>
-              h.title.toLowerCase().includes(filter.trim().toLowerCase()),
-            )
-            .map((h) => (
-              <button
-                key={h.id}
-                className={v?.id === h.id ? "active" : ""}
-                onClick={() => {
-                  show(false);
-                  closeDrawer();
-                  select(h.id);
-                }}
-              >
-                {h.status && <small>{h.status}　</small>}
-                {h.title}
-              </button>
-            ))}
-        </nav>
         <button
           onClick={() =>
             act("theme", { theme: theme === "light" ? "dark" : "light" })
@@ -355,50 +334,25 @@ function Desk() {
               <Icon name="menu" />
             </button>
           )}
-          {settings ? <span>设置</span> : v && <span>{v.title}</span>}
-          {v && !settings && (
-            <>
-              <button
-                aria-label="会话选项"
-                onClick={() => options.current?.showModal()}
-              >
-                ···
-              </button>
-              <dialog ref={options} key={v.id}>
-                <form
-                  method="dialog"
-                  onSubmit={(e) => {
-                    const action = (
-                      e.nativeEvent as SubmitEvent
-                    ).submitter?.getAttribute("value");
-                    if (action === "rename" || action === "delete")
-                      void act("history", {
-                        action,
-                        title: new FormData(e.currentTarget).get("title"),
-                      });
-                  }}
-                >
-                  <label>
-                    会话标题
-                    <input
-                      name="title"
-                      maxLength={120}
-                      defaultValue={v.title}
-                    />
-                  </label>
-                  <button value="rename">重命名</button>
-                  <p>
-                    {v.running
-                      ? "运行中，请先停止再删除。"
-                      : "删除会话将移除历史，保留工作目录中的文件。"}
-                  </p>
-                  <button disabled={v.running || busy} value="delete">
-                    删除会话
-                  </button>
-                  <button value="cancel">取消</button>
-                </form>
-              </dialog>
-            </>
+          {v && <span>{v.title}</span>}
+          {v && (
+            <SessionOptions
+              key={v.id}
+              view={v}
+              disabled={busy || offline}
+              canCompact={!v.unavailable && !!selected && !switching}
+              compact={() =>
+                act("compact", {
+                  compact: true,
+                  text: "",
+                  model: c.model,
+                  connectionId: c.id,
+                  previous: v.connectionId,
+                })
+              }
+              rename={(title) => act("history", { action: "rename", title })}
+              remove={() => act("history", { action: "delete" })}
+            />
           )}
         </header>
         {offline && (
@@ -423,374 +377,294 @@ function Desk() {
             )}
           </strong>
         )}
-        {settings ? (
-          <>
-            <div className="prefs">
-              默认位置　{state.parent}
-              <button
-                disabled={busy}
-                onClick={() => act("folder", { action: "parent" })}
-              >
-                更改
-              </button>
-              <p>不在项目中工作时，新对话共用此位置下的「默认项目」文件夹。</p>
-              <details>
-                <summary>命令行入口</summary>
-                <p>
-                  {state.cli
-                    ? '"' + state.cli + '" --help'
-                    : "本机通道不可用，请重启应用。"}
-                </p>
-                {state.cli && (
-                  <button disabled={busy} onClick={() => act("enable-cli")}>
-                    在 ~/.local/bin 启用命令行入口
-                  </button>
+        <article
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current =
+              el.scrollTop + el.clientHeight >= el.scrollHeight - 60;
+          }}
+          className={v ? "" : "home"}
+        >
+          {!v ? (
+            <div className="intro">
+              <Icon name="mark" />
+              <h2>
+                {!independent ? (
+                  <>
+                    <span>想在「</span>
+                    <span className="projectName" title={cwd}>
+                      {basename(cwd)}
+                    </span>
+                    <span>」中完成什么？</span>
+                  </>
+                ) : (
+                  "今天想完成什么？"
                 )}
-              </details>
-              <button onClick={() => act("skills")}>打开用户技能目录</button>
-              <small>仅放入可信技能子目录，返回工作台后重新读取。</small>
-              {library.warnings.map((w, i) => (
-                <p key={i}>{w}</p>
-              ))}
+              </h2>
             </div>
-            <Settings
-              add={settings === "add"}
-              info={info}
-              running={!!v?.running}
-              select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
-              close={() => {
-                show(false);
-                void refresh();
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <article
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                follow.current =
-                  el.scrollTop + el.clientHeight >= el.scrollHeight - 60;
-              }}
-              className={v ? "" : "home"}
-            >
-              {!v ? (
-                <div className="intro">
-                  <Icon name="mark" />
-                  <h2>
-                    {!independent ? (
-                      <>
-                        <span>想在「</span>
-                        <span className="projectName" title={cwd}>
-                          {basename(cwd)}
-                        </span>
-                        <span>」中完成什么？</span>
-                      </>
-                    ) : (
-                      "今天想完成什么？"
-                    )}
-                  </h2>
-                </div>
-              ) : (
-                v.messages.map((m, i) => (
-                  <Message
-                    line={m}
-                    key={i}
-                    open={(path) => act("open", { path })}
-                  />
-                ))
-              )}
-              {v?.interrupted && (
-                <strong>
-                  上次运行中断，结果未知。请检查工作目录与残留进程，旧确认已失效，不会自动重跑。
-                </strong>
-              )}
-              {v?.error && (
-                <strong>
-                  {v.error}
-                  {submitted[v.id] && !draft && !picture && (
-                    <button
-                      onClick={() => {
-                        type(submitted[v.id].text);
-                        attach((old) => ({
-                          ...old,
-                          [draftKey]: submitted[v.id].picture,
-                        }));
-                      }}
-                    >
-                      恢复上次输入
-                    </button>
-                  )}
-                </strong>
-              )}
-              <div ref={end} />
-            </article>
-            <footer>
-              {p && !offline && (
-                <div className="review">
-                  <b>等待确认 · 仅本次操作</b>
-                  <pre>{p.command.split("\n")[0].slice(0, 160)}</pre>
-                  <p>{p.reason} 操作可能无法撤销。</p>
-                  <p>{v?.cwd}</p>
-                  <details>
-                    <summary>命令与参数</summary>
-                    <pre>{p.command}</pre>
-                  </details>
-                  <button
-                    onClick={() => act("decide", { request: p.id, yes: true })}
-                  >
-                    允许一次
-                  </button>
-                  <button
-                    onClick={() => act("decide", { request: p.id, yes: false })}
-                  >
-                    拒绝
-                  </button>
-                </div>
-              )}
-              {v && (
-                <span className="usage">
-                  上下文 {v.usage?.context ?? "未知"}
-                  {v.usage?.window ? " / " + v.usage.window : ""} · 累计{" "}
-                  {v.usage?.total ?? "未知"} Token ·{" "}
-                  {v.usage?.cost
-                    ? "估算 USD " + v.usage.cost.toPrecision(3)
-                    : "费用未知"}
-                  {!v.running && (
-                    <button
-                      disabled={
-                        busy ||
-                        offline ||
-                        v.unavailable ||
-                        !selected ||
-                        !!switching
-                      }
-                      onClick={() =>
-                        act("compact", {
-                          compact: true,
-                          text: "",
-                          model: c.model,
-                          connectionId: c.id,
-                          previous: v.connectionId,
-                        })
-                      }
-                    >
-                      压缩上下文
-                    </button>
-                  )}
-                </span>
-              )}
-              {v?.running && (
-                <span className="activity" title={v.activity}>
-                  {offline
-                    ? "正在核对运行状态…"
-                    : p
-                      ? "等待确认"
-                      : v.activity || "正在准备…"}
-                </span>
-              )}
-              {switching && (
-                <p>
-                  发送会将历史、摘要和工具结果带入新服务。
-                  <button
-                    onClick={() =>
-                      target((old) => ({ ...old, [draftKey]: "" }))
-                    }
-                  >
-                    取消切换
-                  </button>
-                  <button onClick={() => act("blank")}>新建空白会话</button>
-                </p>
-              )}
-              {selected?.tools === false && (
-                <p>仅文本回答，不能执行工具或写入文件。可切换模型。</p>
-              )}
-              {showTrust && (
-                <p>
-                  请只处理可信项目。Luban
-                  可修改文件，以你的账号执行命令，脚本可能访问其他文件或网络。
-                </p>
-              )}
-              {showDestination && (
-                <p className="destination">
-                  将发送至 {selected.provider} · {selected.model} ·{" "}
-                  {selected.host}
-                  。输入、相关对话、图片、文件内容、技能指令和命令输出可能发送至此服务，请遵守团队规定。
-                </p>
-              )}
-              <Workspace
-                cwd={cwd}
-                independent={independent}
-                bound={!!v}
-                unavailable={v?.unavailable}
-                projects={state.projects}
-                home={openRecent}
-                open={() =>
-                  v ? act("open") : act("folder", { action: "project" })
-                }
-                busy={busy}
+          ) : (
+            v.messages.map((m, i) => (
+              <Message
+                line={m}
+                key={i}
+                open={(path) => act("open", { path })}
               />
-              <div className="composer">
-                {picture && (
-                  <div>
-                    已添加 {picture.mimeType === "image/png" ? "PNG" : "JPEG"}{" "}
-                    图片
-                    {selected?.vision === false
-                      ? " · 当前模型不支持图片，请移除或切换模型"
-                      : selected?.vision === undefined
-                        ? " · 视觉能力未知"
-                        : ""}
-                    <button
-                      onClick={() =>
-                        attach((old) => ({ ...old, [draftKey]: undefined }))
-                      }
-                    >
-                      移除图片
-                    </button>
-                  </div>
-                )}
-                <textarea
-                  onPaste={(e) => {
-                    const file = e.clipboardData.files[0];
-                    if (file) {
-                      e.preventDefault();
-                      if (v?.running) set({ error: "运行中仅支持补充文字" });
-                      else void add(file);
-                    }
+            ))
+          )}
+          {v?.interrupted && (
+            <strong>
+              上次运行中断，结果未知。请检查工作目录与残留进程，旧确认已失效，不会自动重跑。
+            </strong>
+          )}
+          {v?.error && (
+            <strong>
+              {v.error}
+              {submitted[v.id] && !draft && !picture && (
+                <button
+                  onClick={() => {
+                    type(submitted[v.id].text);
+                    attach((old) => ({
+                      ...old,
+                      [draftKey]: submitted[v.id].picture,
+                    }));
                   }}
-                  disabled={busy}
-                  placeholder="输入要求或粘贴材料…"
-                  value={draft}
-                  onChange={(e) => type(e.target.value)}
-                />
-                <div className="toolbar">
-                  <input
-                    hidden
-                    ref={picker}
-                    type="file"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = "";
-                      if (f) void add(f);
-                    }}
-                  />
-                  {!v?.running && (
-                    <button
-                      disabled={
-                        busy ||
-                        offline ||
-                        v?.unavailable ||
-                        current !== (v?.id ?? "")
-                      }
-                      aria-label="添加材料"
-                      title="添加 PNG、JPEG 或复制 UTF-8 文本材料"
-                      onClick={() => picker.current?.click()}
-                    >
-                      <Icon name="plus" />
-                    </button>
-                  )}
-                  {!v?.running && library.skills.length > 0 && (
-                    <select
-                      className="skill"
-                      aria-label="选用技能"
-                      value=""
-                      onChange={(e) =>
-                        type(
-                          "/skill:" +
-                            e.target.value +
-                            " " +
-                            draft.replace(/^\/skill:\S+\s*/, ""),
-                        )
-                      }
-                    >
-                      <option disabled value="">
-                        技能
-                      </option>
-                      {library.skills.map((s) => (
-                        <option key={s.name} value={s.name}>
-                          {s.name} · {s.description}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <ModelPicker
-                    info={info}
-                    selected={selected}
-                    reselect={!!(v || chosen)}
-                    busy={busy || !!v?.running}
-                    select={(id) =>
-                      target((old) => ({ ...old, [draftKey]: id }))
-                    }
-                    settings={settingsPage}
-                  />
-                  {v?.running &&
-                    !v.compacting &&
-                    !p &&
-                    !v.stopping &&
-                    (["steer", "followUp"] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        disabled={busy || offline || !!picture || !draft.trim()}
-                        title={
-                          mode === "steer"
-                            ? "本轮工具结束后介入，不能撤回已执行的操作"
-                            : "等当前工作结束再处理"
-                        }
-                        onClick={() =>
-                          act("supplement", {
-                            mode,
-                            text: draft,
-                            runId: v.runId,
-                          })
-                        }
-                      >
-                        {mode === "steer" ? "调整当前要求" : "完成后继续"}
-                      </button>
-                    ))}
-                  {v?.running ? (
-                    <button
-                      className="stop"
-                      aria-label="停止"
-                      title="停止"
-                      disabled={v.stopping || offline}
-                      onClick={() => act("stop", { runId: v.runId })}
-                    >
-                      ■
-                    </button>
-                  ) : (
-                    <button
-                      className="primary"
-                      aria-label="发送"
-                      disabled={
-                        busy ||
-                        offline ||
-                        v?.unavailable ||
-                        current !== (v?.id ?? "") ||
-                        !selected ||
-                        (!!picture && selected.vision === false) ||
-                        !draft.trim()
-                      }
-                      onClick={() =>
-                        act("send", {
-                          text: draft,
-                          image: picture,
-                          model: c.model,
-                          connectionId: c.id,
-                          previous: v?.connectionId,
-                          project: v ? undefined : folder?.id,
-                          parent: state.parent,
-                          preview,
-                        })
-                      }
-                    >
-                      <Icon name="up" />
-                    </button>
-                  )}
-                </div>
+                >
+                  恢复上次输入
+                </button>
+              )}
+            </strong>
+          )}
+          <div ref={end} />
+        </article>
+        <footer>
+          {p && !offline && (
+            <div className="review">
+              <b>等待确认 · 仅本次操作</b>
+              <pre>{p.command.split("\n")[0].slice(0, 160)}</pre>
+              <p>{p.reason} 操作可能无法撤销。</p>
+              <p>{v?.cwd}</p>
+              <details>
+                <summary>命令与参数</summary>
+                <pre>{p.command}</pre>
+              </details>
+              <button
+                onClick={() => act("decide", { request: p.id, yes: true })}
+              >
+                允许一次
+              </button>
+              <button
+                onClick={() => act("decide", { request: p.id, yes: false })}
+              >
+                拒绝
+              </button>
+            </div>
+          )}
+          {switching && (
+            <p>
+              {selected?.group &&
+              selected.group ===
+                info.choices.find((m) => m.id === v.connectionId)?.group
+                ? "发送后将使用新模型继续当前对话。"
+                : `发送会将历史、摘要和工具结果带入新服务（${selected?.host}）。`}
+              <button
+                onClick={() => target((old) => ({ ...old, [draftKey]: "" }))}
+              >
+                取消切换
+              </button>
+              <button onClick={() => act("blank")}>新建空白会话</button>
+            </p>
+          )}
+          {selected?.tools === false && (
+            <p>仅文本回答，不能执行工具或写入文件。可切换模型。</p>
+          )}
+          {showTrust && (
+            <p>
+              请只处理可信项目。Luban
+              可修改文件，以你的账号执行命令，脚本可能访问其他文件或网络。
+            </p>
+          )}
+          <Workspace
+            cwd={cwd}
+            independent={independent}
+            bound={!!v}
+            unavailable={v?.unavailable}
+            projects={state.projects}
+            home={openRecent}
+            open={() =>
+              v ? act("open") : act("folder", { action: "project" })
+            }
+            busy={busy}
+          />
+          <div className="composer">
+            {picture && (
+              <div>
+                已添加 {picture.mimeType === "image/png" ? "PNG" : "JPEG"} 图片
+                {selected?.vision === false
+                  ? " · 当前模型不支持图片，请移除或切换模型"
+                  : selected?.vision === undefined
+                    ? " · 视觉能力未知"
+                    : ""}
+                <button
+                  onClick={() =>
+                    attach((old) => ({ ...old, [draftKey]: undefined }))
+                  }
+                >
+                  移除图片
+                </button>
               </div>
-            </footer>
-          </>
-        )}
+            )}
+            <textarea
+              onKeyDown={(e) => {
+                if (
+                  e.key !== "Enter" ||
+                  e.shiftKey ||
+                  e.nativeEvent.isComposing ||
+                  e.nativeEvent.keyCode === 229 ||
+                  !sendButton.current
+                ) return;
+                e.preventDefault();
+                if (!e.repeat) sendButton.current.click();
+              }}
+              onPaste={(e) => {
+                const file = e.clipboardData.files[0];
+                if (file) {
+                  e.preventDefault();
+                  if (v?.running) set({ error: "运行中仅支持补充文字" });
+                  else void add(file);
+                }
+              }}
+              disabled={busy}
+              placeholder="输入要求或粘贴材料…"
+              value={draft}
+              onChange={(e) => type(e.target.value)}
+            />
+            <div className="toolbar">
+              <input
+                hidden
+                ref={picker}
+                type="file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void add(f);
+                }}
+              />
+              {!v?.running && (
+                <button
+                  disabled={
+                    busy ||
+                    offline ||
+                    v?.unavailable ||
+                    current !== (v?.id ?? "")
+                  }
+                  aria-label="添加材料"
+                  title="添加 PNG、JPEG 或复制 UTF-8 文本材料"
+                  onClick={() => picker.current?.click()}
+                >
+                  <Icon name="plus" />
+                </button>
+              )}
+              {!v?.running && library.skills.length > 0 && (
+                <select
+                  className="skill"
+                  aria-label="选用技能"
+                  value=""
+                  onChange={(e) =>
+                    type(
+                      "/skill:" +
+                        e.target.value +
+                        " " +
+                        draft.replace(/^\/skill:\S+\s*/, ""),
+                    )
+                  }
+                >
+                  <option disabled value="">
+                    技能
+                  </option>
+                  {library.skills.map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.name} · {s.description}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {v && <ContextMeter view={v} offline={offline} />}
+              <ModelPicker
+                info={info}
+                selected={selected}
+                reselect={!!(v || chosen)}
+                busy={busy || !!v?.running}
+                select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
+                settings={settingsPage}
+              />
+              {v?.running &&
+                !v.compacting &&
+                !p &&
+                !v.stopping &&
+                (["steer", "followUp"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    disabled={busy || offline || !!picture || !draft.trim()}
+                    title={
+                      mode === "steer"
+                        ? "本轮工具结束后介入，不能撤回已执行的操作"
+                        : "等当前工作结束再处理"
+                    }
+                    onClick={() =>
+                      act("supplement", {
+                        mode,
+                        text: draft,
+                        runId: v.runId,
+                      })
+                    }
+                  >
+                    {mode === "steer" ? "调整当前要求" : "完成后继续"}
+                  </button>
+                ))}
+              {v?.running ? (
+                <button
+                  className="stop"
+                  aria-label="停止"
+                  title="停止"
+                  disabled={v.stopping || offline}
+                  onClick={() => act("stop", { runId: v.runId })}
+                >
+                  ■
+                </button>
+              ) : (
+                <button
+                  className="primary"
+                  ref={sendButton}
+                  aria-label="发送"
+                  title="Enter 发送，Shift+Enter 换行"
+                  disabled={
+                    busy ||
+                    offline ||
+                    v?.unavailable ||
+                    current !== (v?.id ?? "") ||
+                    !selected ||
+                    (!!picture && selected.vision === false) ||
+                    !draft.trim()
+                  }
+                  onClick={() =>
+                    act("send", {
+                      text: draft,
+                      image: picture,
+                      model: c.model,
+                      connectionId: c.id,
+                      previous: v?.connectionId,
+                      project: v ? undefined : folder?.id,
+                      parent: state.parent,
+                      preview,
+                    })
+                  }
+                >
+                  <Icon name="up" />
+                </button>
+              )}
+            </div>
+          </div>
+        </footer>
       </section>
     </main>
   );

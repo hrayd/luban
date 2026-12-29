@@ -14,29 +14,22 @@ test("protected restart, errors and session only", async () => {
   const storage = vault(file, protection);
   const link = new Link("", async (k) => storage.save(k));
   const key = "dummy-api-token";
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(new Response("Unauthorized", { status: 401 }))
-    .mockImplementation(
-      () =>
-        new Response(
-          'data: {"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-        ),
-    );
+  const fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
   try {
-    expect(await link.test(key)).toContain("鉴权");
+    expect(await link.configureOne("")).toContain("API Key");
     expect(existsSync(file)).toBe(false);
-    expect(await link.test(key)).toBe("");
+    expect(await link.configureOne(key)).toBe("");
     expect(readFileSync(file).includes(key)).toBe(false);
     expect(JSON.stringify(link.status())).not.toContain(key);
     expect(
       new Link(vault(file, protection).read(), async () => false).credential(),
     ).toBe(key);
     protection.isEncryptionAvailable = () => false;
-    expect(await link.test(key)).toBe("");
+    expect(await link.configureOne(key)).toBe("");
     expect(link.status().persistent).toBe(false);
     expect(storage.read()).toBe("");
+    expect(fetcher).not.toHaveBeenCalled();
     protection.isEncryptionAvailable = () => true;
     expect(new Link(storage.read(), async () => false).credential()).toBe(key);
   } finally {
@@ -61,5 +54,5 @@ test("OpenAI credential is bound to the catalog target and never returned in sta
   expect(JSON.stringify(restore().status())).not.toContain(saved.key);
   expect(restore({ baseUrl: "https://example.invalid" }).credential()).toBe("");
   expect(restore({ provider: "deepseek" }).credential()).toBe("");
-  expect(await restore().test("dummy", "unknown")).toBe("模型不可用");
+  expect(await restore().configureOne("dummy", "unknown")).toBe("模型不可用");
 });

@@ -670,6 +670,11 @@ export class Work {
     await run.session?.abort();
     await run.done;
   }
+  usesConnection(id: string) {
+    return this.entries.some(
+      (e) => e.connectionId === id && this.active.has(e.id),
+    );
+  }
   async stopConnection(id: string) {
     await Promise.all(
       this.entries

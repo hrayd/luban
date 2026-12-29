@@ -1,4 +1,13 @@
 const paths = {
+  rename: "M4 20l4.5-1L20 7.5a2.5 2.5 0 0 0-3.5-3.5L5 15.5 4 20ZM14 6.5l3.5 3.5M13 20h7",
+  compact: "M4 12h16M12 2v6m-3-3 3 3 3-3M12 22v-6m-3 3 3-3 3 3",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 13q0 2 2 2h8q2 0 2-2l1-13M10 10v7m4-7v7",
+  more: "M5 12h.5M12 12h.5M19 12h.5",
+  back: "M20 12H4m7-7-7 7 7 7",
+  models: "M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4",
+  sun: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  skills:
+    "M10 4c1.2 6 2 7 8 8-6 1-6.8 2-8 8-1.2-6-2-7-8-8 6-1 6.8-2 8-8zM19 2v6m-3-3h6",
   close: "M6 6l12 12M18 6 6 18",
   down: "M6 9l6 6 6-6",
   mark: "M12 2 3 7v10l9 5 9-5v-5l-9 5-4.5-2.5V9.5L12 7l4.5 2.5L12 12v5M12 2l9 5v5M3 7l4.5 2.5M16.5 9.5 21 7",
@@ -25,7 +34,7 @@ export function Icon({ name }: { name: keyof typeof paths }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={name === "more" ? 3 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

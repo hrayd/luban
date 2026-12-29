@@ -43,11 +43,13 @@ try {
   await desk.getByLabel("显示名").fill("云桥演练");
   await desk.getByLabel("协议").selectOption("openai-responses");
   await desk.getByLabel("Base URL").fill("https://api.openai.com/v1");
-  await desk.getByLabel("模型 ID").fill(model);
   await desk.getByLabel("API Key").fill(key);
-  await desk.getByText("测试并保存").click();
+  await desk.getByText("手动添加模型").click();
+  await desk.getByLabel("模型 ID").fill(model);
+  await desk.getByRole("button", { name: "添加", exact: true }).click();
+  await desk.locator(".modelForm button[type=submit]").click();
   await desk
-    .locator('button.model[title*="已验证 · 已保存"]')
+    .locator('button.model[title*="已保存"]')
     .waitFor({ timeout: 40000 });
   assert(!readFileSync(join(data, "connection.bin")).includes(key));
   await app.close();
@@ -56,7 +58,7 @@ try {
     args: ["--user-data-dir=" + data],
   });
   const desktop = await app.firstWindow();
-  await desktop.locator('button.model[title*="已验证 · 已保存"]').waitFor();
+  await desktop.locator('button.model[title*="已保存"]').waitFor();
   await desktop
     .getByRole("option", { name: /weekly-report/ })
     .waitFor({ state: "attached", timeout: 5000 });

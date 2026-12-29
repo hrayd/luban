@@ -39,7 +39,15 @@ export type Config = {
   vision?: boolean;
   tools?: boolean;
 };
+export type Provider = { source: string; provider: string; host: string };
+export type ModelOption = {
+  id: string;
+  vision?: boolean;
+  context?: number;
+  output?: number;
+};
 export type Preset = {
+  group?: string;
   id?: string;
   source: string;
   vision?: boolean;
