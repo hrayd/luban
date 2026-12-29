@@ -1,4 +1,5 @@
 export type Entry = {
+  usage?: { context?: number; window?: number; total?: number; cost?: number };
   id: string;
   connectionId?: string;
   modelId?: string;
@@ -23,6 +24,7 @@ export type View = Entry & {
   messages: Line[];
   runId?: string;
   stopping?: boolean;
+  compacting?: boolean;
   activity?: string;
   running: boolean;
   pending?: Pending;

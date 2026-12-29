@@ -230,18 +230,164 @@ test("loopback redirect never reaches another origin", async () => {
     sink.close();
   }
 });
-test("tool history cannot follow a text-only connection, original remains usable",async()=>{
- const w=setup();
- const mock=vi.fn().mockResolvedValueOnce(answer("",{path:"demo.md",content:"demo"})).mockImplementation(()=>answer("ok"));
- vi.stubGlobal("fetch",mock);
- const id=w.start("write","one",undefined,model,undefined,undefined,undefined,"a");
- await done(w,id);
- expect(()=>w.start("switch","two",id,model,undefined,undefined,undefined,"b",false)).toThrow("历史含工具");
- expect(mock).toHaveBeenCalledTimes(2);
- w.start("continue","one",id,model,undefined,undefined,undefined,"a");
- await done(w,id);
- expect(mock.mock.calls[2][1].body).toContain("demo.md");
- const fresh=w.start("text","two",undefined,model,undefined,undefined,undefined,"b",false);
- await done(w,fresh);
- expect(JSON.parse(mock.mock.calls[3][1].body).tools?.length??0).toBe(0);
+test("tool history cannot follow a text-only connection, original remains usable", async () => {
+  const w = setup();
+  const mock = vi
+    .fn()
+    .mockResolvedValueOnce(answer("", { path: "demo.md", content: "demo" }))
+    .mockImplementation(() => answer("ok"));
+  vi.stubGlobal("fetch", mock);
+  const id = w.start(
+    "write",
+    "one",
+    undefined,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    "a",
+  );
+  await done(w, id);
+  expect(() =>
+    w.start(
+      "switch",
+      "two",
+      id,
+      model,
+      undefined,
+      undefined,
+      undefined,
+      "b",
+      false,
+    ),
+  ).toThrow("历史含工具");
+  expect(mock).toHaveBeenCalledTimes(2);
+  w.start("continue", "one", id, model, undefined, undefined, undefined, "a");
+  await done(w, id);
+  expect(mock.mock.calls[2][1].body).toContain("demo.md");
+  const fresh = w.start(
+    "text",
+    "two",
+    undefined,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    "b",
+    false,
+  );
+  await done(w, fresh);
+  expect(JSON.parse(mock.mock.calls[3][1].body).tools?.length ?? 0).toBe(0);
+});
+test("Pi steers after tools, follows up after completion, rejects stale tokens", async () => {
+  const w = setup(),
+    requests: string[] = [];
+  let release;
+  vi.stubGlobal("fetch", async (_, opts) => {
+    requests.push(opts.body);
+    if (requests.length === 1) await new Promise((r) => (release = r));
+    return requests.length === 1
+      ? answer("", { path: "test.md", content: "demo" })
+      : answer("finished");
+  });
+  const id = w.start("start", "fiction"),
+    token = w.view(id).runId!;
+  await vi.waitFor(() => expect(release).toBeDefined());
+  await w.supplement(id, token, "followUp", "after-next");
+  await w.supplement(id, token, "steer", "adjust-now");
+  release();
+  const v = await done(w, id);
+  expect(requests).toHaveLength(3);
+  expect(requests[1]).toContain("test.md");
+  expect(requests[1]).toContain("adjust-now");
+  expect(requests[1]).not.toContain("after-next");
+  expect(requests[2]).toContain("after-next");
+  expect(v.messages.map((m) => m.role)).toEqual([
+    "你",
+    "工具结果",
+    "你",
+    "Luban",
+    "你",
+    "Luban",
+  ]);
+  await expect(w.supplement(id, token, "steer", "late")).rejects.toThrow(
+    "已保留",
+  );
+  expect(w.history()).toHaveLength(1);
+});
+test("stop discards unconsumed input", async () => {
+  const w = setup();
+  let started = false;
+  vi.stubGlobal(
+    "fetch",
+    (_, opts) =>
+      new Promise((_, reject) => {
+        started = true;
+        opts.signal.addEventListener("abort", () => reject(Error()));
+      }),
+  );
+  const id = w.start("start", "fiction"),
+    token = w.view(id).runId!;
+  await vi.waitFor(() => expect(started).toBe(true));
+  await w.supplement(id, token, "followUp", "discard-this");
+  await w.stop(id, token);
+  vi.stubGlobal("fetch", async (_, opts) =>
+    answer(opts.body.includes("discard-this") ? "bad" : "ok"),
+  );
+  w.start("resume", "fiction", id);
+  expect((await done(w, id)).messages.at(-1)?.text).toBe("ok");
+});
+test("manual Pi compaction keeps full history, locks sends and uses SDK totals", async () => {
+  const w = setup();
+  const withUsage = async (text: string) =>
+    new Response(
+      (await answer(text).text()).replaceAll(
+        '"created":1',
+        '"created":1,"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}',
+      ),
+    );
+  vi.stubGlobal("fetch", () => withUsage("first"));
+  const id = w.start("early note", "fiction");
+  const initial = await done(w, id);
+  expect(initial.usage).toMatchObject({
+    total: 120,
+    context: 120,
+    window: model.contextWindow,
+  });
+  expect(initial.usage?.cost).toBeGreaterThan(0);
+  w.start("x".repeat(100000), "fiction", id);
+  await done(w, id);
+  vi.stubGlobal("fetch", () => withUsage("summary-demo"));
+  const compact = () =>
+    w.start(
+      "",
+      "fiction",
+      id,
+      model,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      { compact: true },
+    );
+  compact();
+  expect(() => w.start("busy", "fiction", id)).toThrow("其他会话");
+  const view = await done(w, id);
+  expect(view.messages[0].text).toBe("early note");
+  expect(view.usage?.context).toBeUndefined();
+  compact();
+  await vi.waitFor(() => expect(w.view(id).running).toBe(false));
+  expect(w.view(id).error).toContain("压缩");
+  let body = "";
+  vi.stubGlobal("fetch", (_, opts) => {
+    body = opts.body;
+    return answer("continued");
+  });
+  w.start("follow", "fiction", id);
+  const result = await done(w, id);
+  expect(body).toContain("summary-demo");
+  expect(result.messages.at(-1)?.text).toBe("continued");
+  expect(result.usage?.total).toBeUndefined();
+  expect(result.usage?.cost).toBeUndefined();
 });

@@ -110,7 +110,40 @@ function project(messages: AgentSession["messages"], cwd: string): Line[] {
   }
   return lines;
 }
+function transcript(manager: SessionManager, cwd: string) {
+  return project(
+    manager
+      .getBranch()
+      .flatMap((e) => (e.type === "message" ? [e.message] : [])),
+    cwd,
+  );
+}
+function usage(session: AgentSession, manager: SessionManager) {
+  const stats = session.getSessionStats(),
+    context = session.getContextUsage();
+  const assistants = manager
+    .getEntries()
+    .flatMap((e) =>
+      e.type === "message" && e.message.role === "assistant" ? [e.message] : [],
+    );
+  const complete =
+    stats.tokens.total > 0 && assistants.every((m) => m.usage.totalTokens > 0);
+  const priced =
+    complete &&
+    assistants.every(
+      (m) => !m.provider.startsWith("custom-") && m.usage.cost.total > 0,
+    );
+  return {
+    context: context?.tokens || undefined,
+    window: session.model?.provider.startsWith("custom-")
+      ? undefined
+      : context?.contextWindow,
+    total: complete ? stats.tokens.total : undefined,
+    cost: priced && stats.cost > 0 ? stats.cost : undefined,
+  };
+}
 type Run = {
+  compact?: boolean;
   token: string;
   activity?: string;
   review: Review;
@@ -299,10 +332,7 @@ export class Work {
     const messages =
       run?.messages ??
       (existsSync(item.file)
-        ? project(
-            SessionManager.open(item.file).buildSessionContext().messages,
-            item.cwd,
-          )
+        ? transcript(SessionManager.open(item.file), item.cwd)
         : []);
     return {
       ...this.history().find((e) => e.id === id)!,
@@ -317,6 +347,7 @@ export class Work {
       messages,
       runId: run?.token,
       stopping: run?.stopped,
+      compacting: run?.compact || run?.session?.isCompacting,
       activity: run?.stopped ? "正在停止，已写文件保留…" : run?.activity,
       pending: run?.review.pending,
       running: !!run,
@@ -333,9 +364,15 @@ export class Work {
     preview?: string,
     connectionId?: string,
     allowTools = true,
+    options: { compact?: boolean } = {},
   ) {
     if (this.warning) throw new Notice(this.warning);
-    if (!text.trim() || !key) throw Error("无法开始");
+    if (
+      options.compact &&
+      (!id || this.lookup(id).connectionId !== connectionId)
+    )
+      throw new Notice("请使用当前会话连接压缩");
+    if ((!options.compact && !text.trim()) || !key) throw Error("无法开始");
     const dir = join(this.data, "sessions");
     let item: RecordInfo, manager: SessionManager;
     if (id) {
@@ -396,11 +433,13 @@ export class Work {
     }
     const run: Run = {
       token: randomUUID(),
+      compact: options.compact,
+      activity: options.compact ? "正在压缩上下文…" : undefined,
       review: new Review(this.notify, item.cwd, text),
       stopped: false,
       messages: [
-        ...project(manager.buildSessionContext().messages, item.cwd),
-        { role: "你", text },
+        ...transcript(manager, item.cwd),
+        ...(options.compact ? [] : [{ role: "你", text }]),
       ],
     };
     this.errors.delete(item.id);
@@ -471,6 +510,20 @@ export class Work {
         }
       });
       if (run.stopped) return;
+      if (run.compact) {
+        try {
+          await session.compact();
+        } catch (e) {
+          this.errors.set(
+            item.id,
+            /already compacted|nothing to compact/i.test(String(e))
+              ? "内容过少或已经压缩。"
+              : "压缩失败，请检查连接。",
+          );
+        }
+        item.interrupted = false;
+        return;
+      }
       await session.prompt(text);
       await session.waitForIdle();
       const last = session.messages.at(-1);
@@ -485,6 +538,7 @@ export class Work {
     } finally {
       run.review.close();
       try {
+        if (run.session) item.usage = usage(run.session, manager);
         run.session?.dispose();
         await runtime?.dispose();
       } catch {
@@ -507,6 +561,39 @@ export class Work {
       this.notify();
     }
   }
+  async supplement(
+    id: string,
+    token: string,
+    mode: "steer" | "followUp",
+    text: string,
+  ) {
+    const run = this.active.get(id),
+      session = run?.session;
+    const late = new Notice(
+      "当前运行已结束或正在停止。输入已保留，请按新一轮发送。",
+    );
+    if (
+      !run ||
+      run.token !== token ||
+      run.stopped ||
+      !session?.isStreaming ||
+      session.isCompacting ||
+      run.review.pending
+    )
+      throw late;
+    if (
+      !["steer", "followUp"].includes(mode) ||
+      typeof text !== "string" ||
+      !text.trim()
+    )
+      throw new Notice("请选择补充时机并输入文字");
+    await session[mode](text);
+    if (this.active.get(id) !== run || run.stopped || !session.isStreaming) {
+      session.clearQueue();
+      throw late;
+    }
+    this.notify();
+  }
   decide(id: string, request: string, yes: boolean) {
     return this.active.get(id)?.review.decide(request, yes) ?? false;
   }
@@ -517,6 +604,7 @@ export class Work {
     run.review.close();
     run.session?.clearQueue();
     this.notify();
+    run.session?.abortCompaction();
     await run.session?.abort();
     await run.done;
   }

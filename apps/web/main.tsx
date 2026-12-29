@@ -141,7 +141,11 @@ function Desk() {
     try {
       const receipt = url === "send" ? crypto.randomUUID() : undefined;
       if (receipt) sessionStorage.pending = receipt;
-      const result = await request("/" + url, { id: v?.id, receipt, ...data });
+      const result = await request("/" + (url === "compact" ? "send" : url), {
+        id: v?.id,
+        receipt,
+        ...data,
+      });
       if (receipt) delete sessionStorage.pending;
       if (
         url === "history" &&
@@ -149,6 +153,10 @@ function Desk() {
       ) {
         type("");
         home();
+      } else if (url === "supplement") {
+        type("");
+        if (current === v?.id)
+          set({ error: "Pi 已接收，实际处理以会话消息为准。" });
       } else if (url === "send") {
         clearSent();
         if (current === (v?.id ?? "")) select(result.id);
@@ -448,6 +456,38 @@ function Desk() {
                   打开工作目录
                 </button>
               )}
+              {v && (
+                <span className="usage">
+                  上下文 {v.usage?.context ?? "未知"}
+                  {v.usage?.window ? " / " + v.usage.window : ""} · 累计{" "}
+                  {v.usage?.total ?? "未知"} Token ·{" "}
+                  {v.usage?.cost
+                    ? "估算 USD " + v.usage.cost.toPrecision(3)
+                    : "费用未知"}
+                  {!v.running && (
+                    <button
+                      disabled={
+                        busy ||
+                        offline ||
+                        v.unavailable ||
+                        !selected ||
+                        !!switching
+                      }
+                      onClick={() =>
+                        act("compact", {
+                          compact: true,
+                          text: "",
+                          model: c.model,
+                          connectionId: c.id,
+                          previous: v.connectionId,
+                        })
+                      }
+                    >
+                      压缩上下文
+                    </button>
+                  )}
+                </span>
+              )}
               {v?.running && (
                 <span className="activity" title={v.activity}>
                   {offline
@@ -525,6 +565,30 @@ function Desk() {
                         (selected ? " · " + selected.id?.slice(0, 8) : "")}{" "}
                     ⌄
                   </button>
+                  {v?.running &&
+                    !v.compacting &&
+                    !p &&
+                    !v.stopping &&
+                    (["steer", "followUp"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        disabled={busy || offline || !draft.trim()}
+                        title={
+                          mode === "steer"
+                            ? "本轮工具结束后介入，不能撤回已执行的操作"
+                            : "等当前工作结束再处理"
+                        }
+                        onClick={() =>
+                          act("supplement", {
+                            mode,
+                            text: draft,
+                            runId: v.runId,
+                          })
+                        }
+                      >
+                        {mode === "steer" ? "调整当前要求" : "完成后继续"}
+                      </button>
+                    ))}
                   {v?.running ? (
                     <button
                       className="stop"

@@ -185,6 +185,7 @@ export async function listen(
       model: string;
       connectionId: string;
       previous?: string;
+      compact?: boolean;
     };
   }>("/api/send", async ({ body }, res) => {
     if (!link || !work || typeof body.text !== "string") throw Error();
@@ -211,6 +212,7 @@ export async function listen(
       body.preview,
       target.id,
       target.config.tools,
+      { compact: body.compact },
     );
     if (key) {
       receipts.set(key, id);
@@ -222,6 +224,18 @@ export async function listen(
     "/api/receipt",
     async ({ query }) => ({ id: receipts.get(query.key) }),
   );
+  api.post<{
+    Body: {
+      id: string;
+      runId: string;
+      mode: "steer" | "followUp";
+      text: string;
+    };
+  }>("/api/supplement", async ({ body }) => {
+    if (!work) throw Error();
+    await work.supplement(body.id, body.runId, body.mode, body.text);
+    return {};
+  });
   api.post<{ Body: { id: string; runId: string } }>(
     "/api/stop",
     async ({ body }) => {
