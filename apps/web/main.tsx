@@ -5,7 +5,7 @@ import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import type { State } from "../../packages/protocol/index.js";
+import type { Picture, State } from "../../packages/protocol/index.js";
 import "./style.css";
 
 const useDesk = create<{ state?: State; error: string; offline: boolean }>(
@@ -63,7 +63,22 @@ function Desk() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   const [targets, target] = useState<Record<string, string>>({});
+  const [library, loadSkills] = useState<{
+    skills: { name: string; description: string }[];
+    warnings: string[];
+  }>({ skills: [], warnings: [] });
+  useEffect(() => {
+    if (state)
+      request("/skills")
+        .then(loadSkills)
+        .catch(() => loadSkills({ skills: [], warnings: ["技能目录不可用"] }));
+  }, [state?.view?.id, settings, !!state]);
   const draftKey = state?.view?.id ?? project?.id ?? "";
+  const [pictures, attach] = useState<Record<string, Picture | undefined>>({});
+  const picture = pictures[draftKey];
+  const [submitted, remember] = useState<
+    Record<string, { text: string; picture?: Picture }>
+  >({});
   const draft = drafts[draftKey] ?? "";
   function type(value: string) {
     change((old) => ({ ...old, [draftKey]: value }));
@@ -95,6 +110,22 @@ function Desk() {
   async function add(file: File) {
     wait(true);
     try {
+      if (file.type.startsWith("image/")) {
+        if (file.type !== "image/png" && file.type !== "image/jpeg")
+          throw Error("请选择 PNG 或 JPEG 图片。");
+        if (file.size > 10 * 1024 * 1024)
+          throw Error("请使用 10 MB 以内的图片。");
+        const data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1]);
+          reader.onerror = () => reject(Error("图片读取失败"));
+          reader.readAsDataURL(file);
+        });
+        const mimeType = file.type;
+        attach((old) => ({ ...old, [draftKey]: { mimeType, data } }));
+        set({ error: "" });
+        return;
+      }
       let text: string;
       try {
         text = new TextDecoder("utf-8", {
@@ -133,6 +164,7 @@ function Desk() {
       plan(newFolder());
     }
     type("");
+    attach((old) => ({ ...old, [draftKey]: undefined }));
     target((old) => ({ ...old, [draftKey]: "" }));
   }
   async function act(url: string, data: object = {}) {
@@ -158,6 +190,7 @@ function Desk() {
         if (current === v?.id)
           set({ error: "Pi 已接收，实际处理以会话消息为准。" });
       } else if (url === "send") {
+        remember((old) => ({ ...old, [result.id]: { text: draft, picture } }));
         clearSent();
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
@@ -353,6 +386,11 @@ function Desk() {
                 更改
               </button>
               <p>仅影响之后直接开始的新会话。</p>
+              <button onClick={() => act("skills")}>打开用户技能目录</button>
+              <small>仅放入可信技能子目录，返回工作台后重新读取。</small>
+              {library.warnings.map((w, i) => (
+                <p key={i}>{w}</p>
+              ))}
             </div>
             <Settings
               info={info}
@@ -425,7 +463,24 @@ function Desk() {
                   上次运行中断，结果未知。请检查工作目录与残留进程，旧确认已失效，不会自动重跑。
                 </strong>
               )}
-              {v?.error && <strong>{v.error}</strong>}
+              {v?.error && (
+                <strong>
+                  {v.error}
+                  {submitted[v.id] && !draft && !picture && (
+                    <button
+                      onClick={() => {
+                        type(submitted[v.id].text);
+                        attach((old) => ({
+                          ...old,
+                          [draftKey]: submitted[v.id].picture,
+                        }));
+                      }}
+                    >
+                      恢复上次输入
+                    </button>
+                  )}
+                </strong>
+              )}
               <div ref={end} />
             </article>
             <footer>
@@ -514,7 +569,33 @@ function Desk() {
                 <p>仅文本回答，不能执行工具或写入文件。可切换模型。</p>
               )}
               <div className="composer">
+                {picture && (
+                  <div>
+                    已添加 {picture.mimeType === "image/png" ? "PNG" : "JPEG"}{" "}
+                    图片
+                    {selected?.vision === false
+                      ? " · 当前模型不支持图片，请移除或切换模型"
+                      : selected?.vision === undefined
+                        ? " · 视觉能力未知"
+                        : ""}
+                    <button
+                      onClick={() =>
+                        attach((old) => ({ ...old, [draftKey]: undefined }))
+                      }
+                    >
+                      移除图片
+                    </button>
+                  </div>
+                )}
                 <textarea
+                  onPaste={(e) => {
+                    const file = e.clipboardData.files[0];
+                    if (file) {
+                      e.preventDefault();
+                      if (v?.running) set({ error: "运行中仅支持补充文字" });
+                      else void add(file);
+                    }
+                  }}
                   disabled={busy}
                   placeholder="输入要求或粘贴笔记…"
                   value={draft}
@@ -540,11 +621,35 @@ function Desk() {
                         current !== (v?.id ?? "")
                       }
                       aria-label="添加材料"
-                      title="复制 UTF-8 文本材料，重名时另存"
+                      title="添加 PNG、JPEG 或复制 UTF-8 文本材料"
                       onClick={() => picker.current?.click()}
                     >
                       <Icon name="plus" />
                     </button>
+                  )}
+                  {!v?.running && library.skills.length > 0 && (
+                    <select
+                      className="skill"
+                      aria-label="选用技能"
+                      value=""
+                      onChange={(e) =>
+                        type(
+                          "/skill:" +
+                            e.target.value +
+                            " " +
+                            draft.replace(/^\/skill:\S+\s*/, ""),
+                        )
+                      }
+                    >
+                      <option disabled value="">
+                        技能
+                      </option>
+                      {library.skills.map((s) => (
+                        <option key={s.name} value={s.name}>
+                          {s.name} · {s.description}
+                        </option>
+                      ))}
+                    </select>
                   )}
                   <span className="path">
                     {v?.cwd ??
@@ -572,7 +677,7 @@ function Desk() {
                     (["steer", "followUp"] as const).map((mode) => (
                       <button
                         key={mode}
-                        disabled={busy || offline || !draft.trim()}
+                        disabled={busy || offline || !!picture || !draft.trim()}
                         title={
                           mode === "steer"
                             ? "本轮工具结束后介入，不能撤回已执行的操作"
@@ -608,12 +713,14 @@ function Desk() {
                         offline ||
                         v?.unavailable ||
                         current !== (v?.id ?? "") ||
+                        (!!picture && selected?.vision === false) ||
                         !draft.trim()
                       }
                       onClick={() =>
                         c.configured
                           ? act("send", {
                               text: draft,
+                              image: picture,
                               model: c.model,
                               connectionId: c.id,
                               previous: v?.connectionId,

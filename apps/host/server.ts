@@ -4,8 +4,9 @@ import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
 import { Notice } from "./folders.js";
+import { discover, userSkills } from "./skills.js";
 import { Work, Occupied } from "./work.js";
-import type { Config } from "../../packages/protocol/index.js";
+import type { Picture, Config } from "../../packages/protocol/index.js";
 import { presets, type Link } from "./connection.js";
 const nonce = () => randomBytes(32).toString("hex");
 export async function listen(
@@ -77,6 +78,19 @@ export async function listen(
     const token = nonce();
     clients.set("Bearer " + token, Date.now() + 12 * 3600000);
     return { token };
+  });
+  api.get("/api/skills", async () => {
+    if (!options) throw Error();
+    const { skills, warnings } = discover(options.data);
+    return {
+      skills: skills.map(({ name, description }) => ({ name, description })),
+      warnings,
+    };
+  });
+  api.post("/api/skills", async () => {
+    if (!options) throw Error();
+    options.open(userSkills(options.data));
+    return {};
   });
   api.get("/api/catalog", async () => presets);
   let testing = false;
@@ -186,8 +200,9 @@ export async function listen(
       connectionId: string;
       previous?: string;
       compact?: boolean;
+      image?: Picture;
     };
-  }>("/api/send", async ({ body }, res) => {
+  }>("/api/send", { bodyLimit: 16 * 1024 * 1024 }, async ({ body }, res) => {
     if (!link || !work || typeof body.text !== "string") throw Error();
     const target = link.find(body.connectionId);
     if (
@@ -212,7 +227,7 @@ export async function listen(
       body.preview,
       target.id,
       target.config.tools,
-      { compact: body.compact },
+      { compact: body.compact, image: body.image },
     );
     if (key) {
       receipts.set(key, id);

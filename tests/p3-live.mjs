@@ -49,7 +49,8 @@ async function run(text, ...extra) {
   return v;
 }
 try {
-  for (const api of ["", "openai-responses"]) {
+  const skills = process.argv.includes("--skills");
+  for (const api of skills ? ["openai-responses"] : ["", "openai-responses"]) {
     const config = {
       provider: "openai",
       api,
@@ -59,6 +60,35 @@ try {
     assert.equal(await link.test(key, model, config), "");
     link = new Link(saved, save);
     console.log(api || "builtin", "verified", link.status().host);
+    if (skills) {
+      for (const prefix of ["", "/skill:weekly-report "]) {
+        const report = await run(
+          prefix +
+            "将这些笔记整理为 Markdown 周报。云桥组完成旗帜清点，纸箱数量待确认，下周安排彩排。",
+        );
+        const body = readFileSync(join(report.cwd, "周报.md"), "utf8");
+        for (const expected of [
+          "本周完成",
+          "待确认",
+          "下周计划",
+          "旗帜",
+          "纸箱",
+          "彩排",
+        ])
+          assert(body.includes(expected));
+        assert(
+          report.messages.some((m) =>
+            prefix
+              ? m.role === "你" && m.text.includes("工作周报")
+              : m.tool === "read" &&
+                m.input.includes("SKILL.md") &&
+                m.role === "工具结果",
+          ),
+        );
+        console.log(prefix || "discovered", "weekly-report ok");
+      }
+      break;
+    }
     const v = await run(
       "用 write 将虚构记录「纸箱 12 件」原样写入 库存.md，然后简短确认。",
     );
@@ -66,6 +96,17 @@ try {
       readFileSync(join(v.cwd, "库存.md"), "utf8").trim(),
       "纸箱 12 件",
     );
+  }
+  if (!skills) {
+    const v = await run("请只回复图中各项的名称和数字。", {
+      image: {
+        mimeType: "image/png",
+        data: readFileSync("tests/fixtures/inventory.png").toString("base64"),
+      },
+    });
+    const reply = v.messages.at(-1).text;
+    assert(/旗帜.{0,10}8/s.test(reply) && /纸箱.{0,10}12/s.test(reply));
+    console.log("inventory image matches");
   }
 } finally {
   await work.shutdown();

@@ -187,7 +187,31 @@ export class Review {
     if (!ok) throw Error("已拒绝或确认失效，禁止重试同一操作");
   }
 }
-export function tools(check: () => string, review: Review) {
+export function tools(
+  check: () => string,
+  review: Review,
+  skills: { baseDir: string; filePath: string }[] = [],
+  selected?: string,
+) {
+  const opened = new Set(selected ? [selected] : []);
+  function readPath(path: string) {
+    if (isAbsolute(path)) {
+      for (const skill of skills) {
+        if (path !== skill.filePath && !opened.has(skill.baseDir)) continue;
+        if (
+          !lstatSync(skill.baseDir).isDirectory() ||
+          realpathSync(skill.baseDir) !== skill.baseDir
+        )
+          continue;
+        const rel = relative(skill.baseDir, path);
+        if (isAbsolute(rel) || rel.startsWith("..")) continue;
+        const file = target(skill.baseDir, path);
+        if (path === skill.filePath) opened.add(skill.baseDir);
+        return file;
+      }
+    }
+    return target(cwd, path);
+  }
   const cwd = check();
   // Pi's heterogeneous tool schemas validate input before this shared execute hook.
   const definitions = [
@@ -223,7 +247,10 @@ export function tools(check: () => string, review: Review) {
             await review.ask(command, reason, signal, paths, key);
           }
         } else {
-          const path = target(cwd, params.path ?? ".", tool.name === "write");
+          const path =
+            tool.name === "read"
+              ? readPath(params.path ?? ".")
+              : target(cwd, params.path ?? ".", tool.name === "write");
           if (
             ["write", "edit"].includes(tool.name) &&
             /(^|[\\/])(\.git|\.github|\.vscode|\.env|package\.json|\.bashrc|\.zshrc)([\\/]|$)/i.test(

@@ -64,3 +64,5 @@ export type State = {
   view?: View;
   connection: Connection;
 };
+
+export type Picture = { mimeType: "image/png" | "image/jpeg"; data: string };

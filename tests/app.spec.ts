@@ -457,3 +457,46 @@ test("quit can return or stop pending work without deleting files", async () => 
     "绿组待确认",
   );
 });
+test("selected and pasted screenshots stay local for a text model", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByText("连接模型服务").click();
+    await page.locator("select").selectOption("deepseek-v4-pro");
+    await page.getByLabel("API Key").fill("controlled-only");
+    await page.getByText("测试并保存").click();
+    await page.locator("textarea").fill("描述截图");
+    await page
+      .locator("input[type=file]")
+      .setInputFiles("tests/fixtures/inventory.png");
+    const send = page.getByRole("button", { name: "发送" });
+    await expect(send).toBeDisabled();
+    await expect(page.getByText(/当前模型不支持图片/)).toBeVisible();
+    await page.getByText("移除图片").click();
+    await expect(send).toBeEnabled();
+    await page.locator("textarea").evaluate((el) => {
+      const data = new DataTransfer();
+      data.items.add(
+        new File([new Uint8Array([255, 216, 255])], "test.jpg", {
+          type: "image/jpeg",
+        }),
+      );
+      el.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await expect(send).toBeDisabled();
+    await expect(page.locator("textarea")).toHaveValue("描述截图");
+    await page.getByText("移除图片").click();
+    await expect(send).toBeEnabled();
+  } finally {
+    await app.close();
+  }
+});

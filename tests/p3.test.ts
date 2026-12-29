@@ -391,3 +391,42 @@ test("manual Pi compaction keeps full history, locks sends and uses SDK totals",
   expect(result.usage?.total).toBeUndefined();
   expect(result.usage?.cost).toBeUndefined();
 });
+import { discover } from "../apps/host/skills.js";
+import { mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+test("only packaged and trusted user skills, collisions and broken skills do not block work", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-skills-")),
+    user = join(data, "skills"),
+    w = new Work(data, join(data, "demo"), () => {});
+  const put = (root, name, desc) => {
+    const folder = join(root, name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, "SKILL.md"),
+      "---\nname: " + name + "\ndescription: " + desc + "\n---\n虚构技能",
+    );
+  };
+  put(user, "sample", "demo-marker");
+  put(user, "weekly-report", "collision-marker");
+  put(user, "broken", "");
+  const project = mkdtempSync(join(tmpdir(), "luban-project-"));
+  put(join(project, ".pi/skills"), "unexpected", "project-marker");
+  symlinkSync(
+    join(project, ".pi/skills/unexpected"),
+    join(user, "link"),
+    "junction",
+  );
+  expect(discover(data).warnings.length).toBeGreaterThanOrEqual(3);
+  const requests = [];
+  vi.stubGlobal("fetch", async (_, opts) => {
+    requests.push(opts.body);
+    return answer("ok");
+  });
+  const folder = w.folders.choose(project);
+  await done(w, w.start("hello", "fake", undefined, model, folder.id));
+  expect(requests[0]).toContain("demo-marker");
+  expect(requests[0]).not.toMatch(/project-marker|collision-marker/);
+  rmSync(join(user, "sample"), { recursive: true });
+  await done(w, w.start("second", "fake"));
+  expect(requests[1]).not.toContain("demo-marker");
+  expect(requests[1]).toContain("weekly-report");
+});
