@@ -14,3 +14,6 @@ shell.openPath = async (dir) => {
   return "";
 };
 require("../../dist/desktop/main.cjs");
+require("electron").dialog.showOpenDialog = async () => ({
+  filePaths: [global.pick],
+});

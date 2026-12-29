@@ -188,3 +188,41 @@ test("packaged controlled restart and edit", async () => {
   });
   expect(readFileSync(path, "utf8")).toMatch(/道具 待确认$/);
 });
+test("both entrances use desktop picker without creating a default folder", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const desktop = await app.firstWindow();
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items[1].click(),
+    );
+    await expect
+      .poll(() => app.evaluate(() => global.browserTicket))
+      .toBeTruthy();
+    const web = await browser.newPage();
+    await web.goto(await app.evaluate(() => global.browserTicket));
+    for (const page of [desktop, web]) {
+      const project = mkdtempSync(join(tmpdir(), "harbor-"));
+      await app.evaluate((_, p) => (global.pick = p), project);
+      await page.locator("aside").getByText("打开项目").click();
+      await expect(page.locator("footer")).toContainText(
+        project.split("/").at(-1)!,
+      );
+      await page.locator("textarea").fill("虚构草稿");
+      await page.getByRole("button", { name: "先连接模型" }).click();
+      await page.getByText("返回").click();
+      await expect(page.locator("textarea")).toHaveValue("虚构草稿");
+      await page.getByText("直接开始").click();
+      await expect(page.locator("textarea")).toHaveValue("");
+    }
+    expect(
+      (await import("node:fs")).existsSync(join(dir, "Luban 工作区")),
+    ).toBe(false);
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});

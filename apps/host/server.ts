@@ -3,13 +3,19 @@ import serve from "@fastify/static";
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
+import { Notice } from "./folders.js";
 import { Work } from "./work.js";
 import type { Link } from "./connection.js";
 const nonce = () => randomBytes(32).toString("hex");
 export async function listen(
   web: string,
   link?: Link,
-  options?: { data: string; parent: string; open: (dir: string) => void },
+  options?: {
+    pick?: (title: string) => Promise<string | undefined>;
+    data: string;
+    parent: string;
+    open: (dir: string) => void;
+  },
 ) {
   const api = Fastify({ bodyLimit: 1024 * 1024 });
   const tickets = new Map<string, number>(),
@@ -78,39 +84,84 @@ export async function listen(
     },
   );
   const work = options && new Work(options.data, options.parent, notify);
-  api.setErrorHandler((_, __, res) =>
+  api.post<{ Body: { action: string; id: string } }>(
+    "/api/folder",
+    async ({ body }) => {
+      if (!work || !options?.pick) throw Error();
+      const { action, id } = body;
+      if (action === "remove") work.folders.remove(id);
+      else {
+        const path = await options.pick(
+          action === "parent"
+            ? "选择默认工作区位置"
+            : action === "relocate"
+              ? "选择原目录"
+              : "打开可信项目",
+        );
+        if (!path) return {};
+        if (action === "relocate") work.relocate(id, path);
+        else {
+          const result = work.folders.choose(path, action === "parent");
+          notify();
+          return result;
+        }
+      }
+      notify();
+      return {};
+    },
+  );
+  api.setErrorHandler((err, __, res) =>
     res
       .code(400)
-      .send({ message: "无法完成操作，请核对工作目录、会话状态和模型设置。" }),
+      .send({
+        message:
+          err instanceof Notice
+            ? err.message
+            : "无法完成操作，请核对工作目录、会话状态和模型设置。",
+      }),
   );
   api.get<{ Querystring: { id?: string } }>(
     "/api/state",
     async ({ query }) => ({
       connection: link?.status(),
-      parent: options?.parent,
+      parent: work?.folders.parent,
+      projects: work?.folders.list(),
+      warning: work?.folders.warning,
       history: work?.history(),
       view: query.id ? work?.view(query.id) : undefined,
     }),
   );
-  api.post<{ Body: { id?: string; text: string; model: string } }>(
-    "/api/send",
-    async ({ body }, res) => {
-      if (!link || !work || typeof body.text !== "string") throw Error();
-      if (body.model !== link.current().id)
-        return res.code(409).send({ message: "模型已变化，请先核对发送目标" });
-      if (
-        body.id &&
-        (work.history().find((h) => h.id === body.id)?.modelId ??
-          "deepseek-flash") !== body.model
-      )
-        return res
-          .code(409)
-          .send({ message: "请先恢复原会话的模型连接，或直接开始新会话。" });
-      return {
-        id: work.start(body.text, link.credential(), body.id, link.current()),
-      };
-    },
-  );
+  api.post<{
+    Body: {
+      id?: string;
+      project?: string;
+      parent?: string;
+      text: string;
+      model: string;
+    };
+  }>("/api/send", async ({ body }, res) => {
+    if (!link || !work || typeof body.text !== "string") throw Error();
+    if (body.model !== link.current().id)
+      return res.code(409).send({ message: "模型已变化，请先核对发送目标" });
+    if (
+      body.id &&
+      (work.history().find((h) => h.id === body.id)?.modelId ??
+        "deepseek-flash") !== body.model
+    )
+      return res
+        .code(409)
+        .send({ message: "请先恢复原会话的模型连接，或直接开始新会话。" });
+    return {
+      id: work.start(
+        body.text,
+        link.credential(),
+        body.id,
+        link.current(),
+        body.project,
+        body.parent,
+      ),
+    };
+  });
   api.post<{ Body: { id: string } }>("/api/stop", async ({ body }) => {
     await work?.stop(body.id);
     return {};

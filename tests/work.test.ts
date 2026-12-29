@@ -84,3 +84,37 @@ test("SDK cannot bypass review through builtins", async () => {
   await vi.waitFor(() => expect(work.view(id).running).toBe(false));
   expect(readFileSync(file, "utf8")).toBe("删除 note.txt");
 });
+test("projects, changed defaults, relocated originals and replacement", async () => {
+  const root = mkdtempSync(join(tmpdir(), "luban-")),
+    data = join(root, "private"),
+    folder = join(root, "project"),
+    parent = join(root, "new");
+  mkdirSync(folder);
+  mkdirSync(parent);
+  const w = new Work(data, join(root, "unused"), () => {});
+  const project = w.folders.choose(folder);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async () => answer("已处理")),
+  );
+  const id = w.start("虚构要求", "fake", undefined, undefined, project.id);
+  await vi.waitFor(() => expect(w.view(id).running).toBe(false));
+  w.folders.choose(parent, true);
+  w.folders.remove(project.id);
+  expect(w.folders.list()).toEqual([]);
+  expect(w.directory(id)).toBe(project.cwd);
+  expect(existsSync(join(root, "unused"))).toBe(false);
+  const { renameSync, realpathSync } = await import("node:fs");
+  renameSync(folder, folder + "2");
+  mkdirSync(folder);
+  expect(w.view(id).unavailable).toBe(true);
+  expect(() => w.relocate(id, folder)).toThrow();
+  expect(() => w.start("继续", "fake", id)).toThrow();
+  w.relocate(id, folder + "2");
+  const next = new Work(data, "unused", () => {});
+  expect(next.folders.parent).toBe(realpathSync(parent));
+  expect(next.directory(id)).toBe(realpathSync(folder + "2"));
+  next.start("继续", "fake", id);
+  await vi.waitFor(() => expect(next.view(id).running).toBe(false));
+  expect(next.view(id).messages.filter((m) => m.role === "你")).toHaveLength(2);
+});

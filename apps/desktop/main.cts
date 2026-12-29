@@ -103,7 +103,22 @@ async function boot() {
     },
   });
   const timer = setTimeout(() => proc.kill(), 30000);
-  proc.on("message", (m) => {
+  proc.on("message", async (m) => {
+    if (m.type === "pick") {
+      try {
+        const result = await dialog.showOpenDialog({
+          title: m.title,
+          properties: ["openDirectory"],
+        });
+        proc.postMessage({
+          type: "picked",
+          id: m.id,
+          path: result.filePaths[0],
+        });
+      } catch {
+        proc.postMessage({ type: "picked", id: m.id });
+      }
+    }
     if (m.type === "open") void shell.openPath(m.dir);
     if (m.type === "save") {
       try {

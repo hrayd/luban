@@ -33,7 +33,17 @@ function Desk() {
   const [settings, show] = useState(false),
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
-  const draftKey = state?.view?.id ?? "";
+  const [project, choose] = useState<{ id: string; cwd: string }>();
+  const [collapsed, collapse] = useState(false);
+  const [theme, setTheme] = useState(
+    () =>
+      localStorage.theme ||
+      (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+  );
+  useEffect(() => {
+    document.documentElement.dataset.theme = localStorage.theme = theme;
+  }, [theme]);
+  const draftKey = state?.view?.id ?? project?.id ?? "";
   const draft = drafts[draftKey] ?? "";
   function type(value: string) {
     change((old) => ({ ...old, [draftKey]: value }));
@@ -45,6 +55,11 @@ function Desk() {
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
   const { connection: c, view: v } = state,
     p = v?.pending;
+  function home(folder?: { id: string; cwd: string }) {
+    choose(folder);
+    show(false);
+    select("");
+  }
   async function act(url: string, data: object = {}) {
     wait(true);
     set({ error: "" });
@@ -52,7 +67,13 @@ function Desk() {
       const result = await request("/" + url, { id: v?.id, ...data });
       if (url === "send") {
         type("");
-        if (current === draftKey) select(result.id);
+        if (current === (v?.id ?? "")) select(result.id);
+      } else if (
+        url === "folder" &&
+        result.id &&
+        (data as { action: string }).action === "project"
+      ) {
+        home(result);
       } else await refresh();
     } catch (e) {
       set({ error: String(e) });
@@ -61,20 +82,42 @@ function Desk() {
     }
   }
   return (
-    <main>
+    <main className={collapsed ? "collapsed" : ""}>
       <aside>
         <h1>
-          <b>鲁</b> Luban
+          Luban{" "}
+          <button aria-label="收起侧栏" onClick={() => collapse(true)}>
+            ◧
+          </button>
         </h1>
+        <button onClick={() => home()}>＋　新建会话</button>
         <button
-          className="start"
-          onClick={() => {
-            show(false);
-            select("");
-          }}
+          disabled={busy}
+          onClick={() => act("folder", { action: "project" })}
         >
-          ＋　直接开始
+          ▱　打开项目
         </button>
+        {state.projects.length > 0 && (
+          <details open>
+            <summary>最近项目</summary>
+            {state.projects.map((f) => (
+              <div className="recent" key={f.id}>
+                <button title={f.cwd} onClick={() => home(f)}>
+                  {f.cwd.split(/[\\/]/).at(-1)}
+                </button>
+                <button
+                  title="仅移除快捷入口，文件保留"
+                  onClick={() => {
+                    if (project?.id === f.id) choose(undefined);
+                    void act("folder", { action: "remove", id: f.id });
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </details>
+        )}
         <small>历史会话</small>
         <nav>
           {state.history.map((h) => (
@@ -90,11 +133,19 @@ function Desk() {
             </button>
           ))}
         </nav>
-        <button onClick={() => show(true)}>⚙　模型设置</button>
+        <button onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
+          {theme === "light" ? "☾　深色主题" : "☼　浅色主题"}
+        </button>
+        <button onClick={() => show(true)}>⚙　设置</button>
       </aside>
       <section>
         <header>
-          {v?.title || "直接开始"}
+          {collapsed && (
+            <button aria-label="展开侧栏" onClick={() => collapse(false)}>
+              ◧
+            </button>
+          )}
+          <span>{v?.title || "新建会话"}</span>
           <button onClick={() => show(true)}>
             {c.configured
               ? c.persistent
@@ -108,23 +159,47 @@ function Desk() {
             本机服务已断开，请从应用菜单重新打开。提交结果请核对历史。
           </strong>
         )}
+        {state.warning && <strong>{state.warning}</strong>}
+        {v?.unavailable && (
+          <strong>
+            原目录已变化，历史仍可查看。
+            <button onClick={() => act("folder", { action: "relocate" })}>
+              重新定位
+            </button>
+          </strong>
+        )}
         {error && <strong>{error}</strong>}
         {settings ? (
-          <Settings
-            info={c}
-            close={() => {
-              show(false);
-              void refresh();
-            }}
-          />
+          <>
+            <div className="prefs">
+              默认位置　{state.parent}
+              <button
+                disabled={busy}
+                onClick={() => act("folder", { action: "parent" })}
+              >
+                更改
+              </button>
+              <p>仅影响之后直接开始的新会话。</p>
+            </div>
+            <Settings
+              info={c}
+              close={() => {
+                show(false);
+                void refresh();
+              }}
+            />
+          </>
         ) : (
           <>
-            <article>
+            <article className={v ? "" : "home"}>
               {!v ? (
                 <div className="intro">
-                  <small>工作台</small>
                   <h2>今天想完成什么？</h2>
-                  <p>粘贴会议笔记，整理成文件，或从左侧继续之前的工作。</p>
+                  <p>
+                    {project
+                      ? "项目内的会话共享实际文件，分别保存对话。"
+                      : "首次添加材料或发送时创建独立文件夹。"}
+                  </p>
                   <p>
                     Luban
                     会直接修改工作目录中的文件，以你的系统账号执行命令。脚本可能访问其他文件或网络，请只处理可信项目。
@@ -134,11 +209,29 @@ function Desk() {
                       连接模型服务
                     </button>
                   )}
+                  <div>
+                    <button
+                      className={!project ? "active" : ""}
+                      onClick={() => home()}
+                    >
+                      直接开始
+                    </button>
+                    {project && (
+                      <button className="active">
+                        ✓ {project.cwd.split(/[\\/]/).at(-1)}
+                      </button>
+                    )}
+                    <button
+                      disabled={busy}
+                      onClick={() => act("folder", { action: "project" })}
+                    >
+                      打开项目
+                    </button>
+                  </div>
                 </div>
               ) : (
                 v.messages.map((m, i) => (
-                  <div className="line" key={i}>
-                    <small>{m.role}</small>
+                  <div className={m.role === "你" ? "line me" : "line"} key={i}>
                     <pre>{m.text}</pre>
                   </div>
                 ))
@@ -166,12 +259,7 @@ function Desk() {
                   </button>
                 </div>
               )}
-              <div className="path">
-                {v?.cwd || state.parent + " / 首次发送时创建独立目录"}{" "}
-                {v && (
-                  <button onClick={() => act("open")}>打开所在文件夹</button>
-                )}
-              </div>
+              {v && <button onClick={() => act("open")}>打开所在文件夹</button>}
               <div className="composer">
                 <textarea
                   disabled={busy}
@@ -180,7 +268,14 @@ function Desk() {
                   onChange={(e) => type(e.target.value)}
                 />
                 <div>
-                  {c.provider} · {c.model} · {c.host}
+                  <span className="path">
+                    {v?.cwd ??
+                      project?.cwd ??
+                      state.parent + " / 待创建独立目录"}
+                  </span>
+                  <button onClick={() => show(true)}>
+                    {c.provider} · {c.model} · {c.host} ⌄
+                  </button>
                   {v?.running ? (
                     <button disabled={busy} onClick={() => act("stop")}>
                       停止
@@ -188,16 +283,26 @@ function Desk() {
                   ) : (
                     <button
                       className="primary"
+                      aria-label={c.configured ? "发送" : "先连接模型"}
                       disabled={
-                        busy || offline || current !== draftKey || !draft.trim()
+                        busy ||
+                        offline ||
+                        v?.unavailable ||
+                        current !== (v?.id ?? "") ||
+                        !draft.trim()
                       }
                       onClick={() =>
                         c.configured
-                          ? act("send", { text: draft, model: c.model })
+                          ? act("send", {
+                              text: draft,
+                              model: c.model,
+                              project: v ? undefined : project?.id,
+                              parent: state.parent,
+                            })
                           : show(true)
                       }
                     >
-                      {c.configured ? "发送" : "先连接模型"}
+                      {c.configured ? "↑" : "先连接模型"}
                     </button>
                   )}
                 </div>

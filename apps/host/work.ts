@@ -1,15 +1,6 @@
 import { Review, tools } from "./tools.js";
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { Folders, verify, identity, Notice, atomic } from "./folders.js";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createAgentSession,
@@ -41,16 +32,12 @@ function resources(): ResourceLoader {
     reload: async () => {},
   };
 }
-type RecordInfo = Entry & { modelId?: string; identity: string; file: string };
-function identity(cwd: string) {
-  const s = statSync(cwd, { bigint: true });
-  if (!s.isDirectory() || realpathSync(cwd) !== cwd) throw Error("目录不可用");
-  return [s.dev, s.ino, s.birthtimeNs].join("/");
-}
-export function verify(item: RecordInfo) {
-  if (identity(item.cwd) !== item.identity) throw Error("原目录已变化");
-  return item.cwd;
-}
+type RecordInfo = Entry & {
+  original?: string;
+  modelId?: string;
+  identity: string;
+  file: string;
+};
 function project(messages: AgentSession["messages"]): Line[] {
   const lines: Line[] = [];
   for (const m of messages) {
@@ -86,6 +73,7 @@ type Run = {
   done?: Promise<void>;
 };
 export class Work {
+  readonly folders: Folders;
   private file: string;
   private entries: RecordInfo[];
   private active = new Map<string, Run>();
@@ -96,6 +84,7 @@ export class Work {
     private notify: () => void,
   ) {
     mkdirSync(data, { recursive: true });
+    this.folders = new Folders(data, parent);
     this.file = join(data, "history.json");
     this.entries = existsSync(this.file)
       ? JSON.parse(readFileSync(this.file, "utf8"))
@@ -103,13 +92,25 @@ export class Work {
     if (!Array.isArray(this.entries)) throw Error("历史索引损坏");
   }
   private save() {
-    writeFileSync(this.file + ".tmp", JSON.stringify(this.entries), {
-      mode: 0o600,
-    });
-    renameSync(this.file + ".tmp", this.file);
+    atomic(this.file, this.entries);
+  }
+  relocate(id: string, path: string) {
+    const item = this.lookup(id);
+    if (this.active.has(id)) throw new Notice("运行中不能更改目录");
+    const next = this.folders.bind(path);
+    if (next.identity !== item.identity)
+      throw new Notice("这不是原目录，请重新选择。");
+    const copy = {
+      ...item,
+      original: item.original ?? item.cwd,
+      cwd: next.cwd,
+    };
+    const entries = this.entries.map((e) => (e === item ? copy : e));
+    atomic(this.file, entries);
+    this.entries = entries;
   }
   history() {
-    return this.entries.map(({ file, identity, ...entry }) => ({
+    return this.entries.map(({ file, identity, original, ...entry }) => ({
       ...entry,
       interrupted: entry.interrupted && !this.active.has(entry.id),
     }));
@@ -132,13 +133,28 @@ export class Work {
         : []);
     return {
       ...this.history().find((e) => e.id === id)!,
+      unavailable: (() => {
+        try {
+          verify(item);
+          return false;
+        } catch {
+          return true;
+        }
+      })(),
       messages,
       pending: run?.review.pending,
       running: !!run,
       error: this.errors.get(id),
     };
   }
-  start(text: string, key: string, id?: string, model: Builtin = defaultModel) {
+  start(
+    text: string,
+    key: string,
+    id?: string,
+    model: Builtin = defaultModel,
+    projectId?: string,
+    expected?: string,
+  ) {
     if (!text.trim() || !key || (id && this.active.has(id)))
       throw Error("无法开始");
     const dir = join(this.data, "sessions");
@@ -150,18 +166,13 @@ export class Work {
       verify(item);
       if (!existsSync(item.file)) throw Error("未保存历史");
       manager = SessionManager.open(item.file, dir);
-      if (manager.getCwd() !== item.cwd || manager.getSessionId() !== id)
+      if (
+        manager.getCwd() !== (item.original ?? item.cwd) ||
+        manager.getSessionId() !== id
+      )
         throw Error("历史关联不匹配");
     } else {
-      mkdirSync(this.parent, { recursive: true });
-      if (lstatSync(this.parent).isSymbolicLink())
-        throw Error("工作区父目录不能为链接");
-      const sub = join(
-        this.parent,
-        new Date().toISOString().slice(0, 10) + "-" + randomUUID().slice(0, 8),
-      );
-      mkdirSync(sub);
-      const cwd = realpathSync(sub);
+      const cwd = this.folders.resolve(projectId, expected);
       manager = SessionManager.create(cwd, dir);
       item = {
         modelId: model.id,

@@ -7,6 +7,7 @@ export type Entry = {
 export type Line = { role: string; text: string };
 export type Pending = { id: string; command: string; reason: string };
 export type View = Entry & {
+  unavailable: boolean;
   messages: Line[];
   running: boolean;
   pending?: Pending;
@@ -20,6 +21,8 @@ export type Connection = Preset & {
   persistent: boolean;
 };
 export type State = {
+  projects: { id: string; cwd: string }[];
+  warning?: string;
   parent: string;
   history: Entry[];
   view?: View;
