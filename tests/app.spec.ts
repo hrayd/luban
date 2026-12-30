@@ -104,10 +104,10 @@ test("Web entry keeps project and drafts safe after closing desktop", async ({ p
     await expect(desk.locator("button.workspace")).toHaveAttribute("title", project);
     await expect(desk.locator("footer .materialNote")).toHaveCount(0);
     await (await app.browserWindow(desk)).evaluate(win => win.setContentSize(720, 550));
-    await desk.getByText("深色主题", { exact: true }).click();
+    await desk.getByRole("button", { name: "深色主题" }).click();
     await expect(desk.locator("html")).toHaveAttribute("data-theme", "dark");
     await checkTools("收起侧栏");
-    await expect(desk.locator("aside > button").last()).toBeInViewport();
+    await expect(desk.getByRole("button", { name: "浅色主题" })).toBeInViewport();
     await desk.screenshot({ path: info.outputPath("narrow-dark.png") });
     await desk.getByLabel("收起侧栏").click();
     await checkTools("展开侧栏");
@@ -514,7 +514,7 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     const nextTheme = await web.evaluate(() =>
       document.documentElement.dataset.theme === "light" ? "dark" : "light",
     );
-    await web.getByText(/色主题/).click();
+    await web.getByRole("button", { name: /色主题/ }).click();
     await expect(desktop.locator("html")).toHaveAttribute("data-theme", nextTheme);
     await web.locator("textarea").fill("虚构会议");
     await web.getByRole("button", { name: "发送" }).click();
@@ -839,8 +839,15 @@ test("new session selectors and responsive layout in both themes", async ({ page
     for (const theme of ["dark", "light"]) {
       await web.setViewportSize({ width: 1120, height: 780 });
       if ((await web.locator("html").getAttribute("data-theme")) !== theme)
-        await web.getByText(/色主题/).click();
+        await web.getByRole("button", { name: /色主题/ }).click();
       await expect(web.locator("html")).toHaveAttribute("data-theme", theme);
+      const toggle = web.getByRole("button", { name: theme === "light" ? "深色主题" : "浅色主题" });
+      await expect(toggle).toHaveText("");
+      await expect(toggle.locator("svg")).toBeVisible();
+      const icon = (await toggle.boundingBox())!;
+      const settings = (await web.getByRole("button", { name: "设置", exact: true }).boundingBox())!;
+      expect(icon.x).toBeGreaterThanOrEqual(settings.x + settings.width);
+      expect(icon.y + icon.height / 2).toBeCloseTo(settings.y + settings.height / 2);
       for (const [width, height] of [
         [1512, 900],
         [1120, 780],
@@ -851,8 +858,14 @@ test("new session selectors and responsive layout in both themes", async ({ page
         await web.setViewportSize({ width, height });
         await expect(web.locator("main")).toHaveClass(width <= 680 ? "collapsed" : "");
         await expect(web.getByLabel("选用技能")).toHaveCount(0);
+        await expect(web.locator('.toolbar > button[aria-label="材料与指令"]:first-child + .workspaceSlot')).toBeVisible();
+        await expect(workspace).toHaveAttribute("title", "/fiction/" + name);
+        expect(await workspace.locator("span").evaluate((el) =>
+          el.clientWidth > 0 && el.scrollWidth > el.clientWidth &&
+          getComputedStyle(el).textOverflow === "ellipsis",
+        )).toBe(true);
         const overflow = await web.evaluate(() =>
-          ["body", "footer", ".toolbar", ".home", ".workspaceBar"].filter((q) => {
+          ["body", "footer", ".toolbar", ".home", ".workspaceSlot"].filter((q) => {
             const el = document.querySelector(q)!;
             return el.scrollWidth > el.clientWidth + 1;
           }),
@@ -909,6 +922,8 @@ test("new session selectors and responsive layout in both themes", async ({ page
     await web.reload();
     await expect(meter).toBeVisible();
     await expect(web.locator(".runStatus")).toContainText("正在生成回复");
+    await expect(web.getByRole("button", { name: "停止", exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await web.locator(".toolbar").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await expect(tip).toBeHidden();
     await meter.focus();
     await expect(tip).toBeVisible();
@@ -1087,7 +1102,7 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await button("切换模型").click();
     await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-flash" }).click();
     await expect(picker).toContainText("低");
-    await page.getByText(/色主题/).click();
+    await page.getByRole("button", { name: /色主题/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.setViewportSize({width: 320, height: 540});
     await picker.click();
@@ -1323,7 +1338,7 @@ test("composer commands and references", async ({ page }, info) => {
     await input.press("Space");
     await expect(input).toHaveValue("起草 ");
     await expect(desk.locator(".modeTags")).toContainText("Plan");
-    await desk.getByLabel("指令", { exact: true }).click();
+    await desk.getByLabel("材料与指令", { exact: true }).click();
     await expect(list).toContainText("退出 Plan");
     await input.pressSequentially("权限");
     await input.press("Enter");
@@ -1436,7 +1451,22 @@ test("composer commands and references", async ({ page }, info) => {
     expect(await page.getByRole("listbox").allTextContents()).toEqual(labels);
     await web.press("Escape");
     await web.clear();
-    await page.getByLabel("指令", { exact: true }).click();
+    const add = page.getByRole("button", { name: "材料与指令" });
+    const hint = add.locator(".materialHint");
+    await expect(hint).toBeHidden();
+    await web.press("Tab");
+    await expect(add).toBeFocused();
+    await expect(hint).toBeVisible();
+    await add.press("Tab");
+    await expect(page.locator("button.workspace")).toBeFocused();
+    await web.focus();
+    await expect(hint).toBeHidden();
+    await add.hover();
+    await expect(hint).toBeVisible();
+    await page.locator(".composer").screenshot({ path: info.outputPath("material-hint.png") });
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await add.click();
+    await expect(hint).toBeHidden();
     expect(await page.getByRole("listbox").allTextContents()).toEqual(labels);
     await web.pressSequentially("model");
     await web.press("Enter");
@@ -1765,7 +1795,7 @@ test("round two cross-state pointer, composition and long changes on both client
           await page.mouse.move(x, y);
           await page.mouse.down();
           running = true;
-          await other.getByText(/色主题/).click();
+          await other.getByRole("button", { name: /色主题/ }).click();
           await expect(model).toBeDisabled();
           await page.mouse.up();
           await editor.fill("中文选词\n第二行");

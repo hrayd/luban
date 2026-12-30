@@ -107,6 +107,7 @@ function Desk() {
   const theme =
     state?.theme ??
     (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const themeLabel = theme === "light" ? "深色主题" : "浅色主题";
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -451,17 +452,21 @@ function Desk() {
             void act("folder", { action: "remove", id });
           }}
         />
-        <button
-          onClick={() =>
-            act("theme", { theme: theme === "light" ? "dark" : "light" })
-          }
-        >
-          <Icon name={theme === "light" ? "moon" : "sun"} />
-          {theme === "light" ? "深色主题" : "浅色主题"}
-        </button>
-        <button onClick={() => settingsPage()}>
-          <Icon name="settings" /> 设置
-        </button>
+        <div className="sidebarFooter">
+          <button onClick={() => settingsPage()}>
+            <Icon name="settings" /> 设置
+          </button>
+          <button
+            className="themeToggle"
+            aria-label={themeLabel}
+            title={themeLabel}
+            onClick={() =>
+              act("theme", { theme: theme === "light" ? "dark" : "light" })
+            }
+          >
+            <Icon name={theme === "light" ? "moon" : "sun"} />
+          </button>
+        </div>
       </aside>
       <section>
         <header>
@@ -696,18 +701,6 @@ function Desk() {
               {imports[draftKey].join("、")}
             </p>
           )}
-          <Workspace
-            cwd={cwd}
-            independent={independent}
-            bound={!!v}
-            unavailable={v?.unavailable}
-            projects={state.projects}
-            home={openRecent}
-            open={() =>
-              v ? act("open") : act("folder", { action: "project" })
-            }
-            busy={busy}
-          />
           <div className="composer">
             {picture && (
               <div>
@@ -729,6 +722,20 @@ function Desk() {
             )}
             <CommandInput
               key={draftKey + "|" + cwd}
+              workspace={
+                <Workspace
+                  cwd={cwd}
+                  independent={independent}
+                  bound={!!v}
+                  unavailable={v?.unavailable}
+                  projects={state.projects}
+                  home={openRecent}
+                  open={() =>
+                    v ? act("open") : act("folder", { action: "project" })
+                  }
+                  busy={busy}
+                />
+              }
               state={state}
               cwd={cwd}
               project={folder?.id}

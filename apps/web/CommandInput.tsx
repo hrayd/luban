@@ -49,6 +49,7 @@ export function CommandInput({
   paste,
   send,
   skills,
+  workspace,
   children,
 }: {
   state: State;
@@ -68,6 +69,7 @@ export function CommandInput({
   paste: (file: File) => void;
   send: () => void;
   skills: { name: string; description: string }[];
+  workspace: ReactNode;
   children: ReactNode;
 }) {
   const editor = useRef<HTMLTextAreaElement>(null),
@@ -620,14 +622,20 @@ export function CommandInput({
       <div className="toolbar">
         <button
           disabled={disabled || loading}
-          aria-label="指令"
-          title="添加材料与指令 /"
+          className="materialTrigger"
+          aria-label="材料与指令"
+          aria-haspopup="listbox"
+          aria-controls="commands"
+          aria-expanded={!!menu}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => (menu ? open() : virtual("/"))}
         >
           <Icon name="plus" />
-          <span className="materialLabel">材料与指令</span>
+          <span className="materialHint" aria-hidden="true">
+            材料与指令 <kbd>/</kbd>
+          </span>
         </button>
+        {workspace}
         {children}
       </div>
     </>

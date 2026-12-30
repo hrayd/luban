@@ -114,7 +114,7 @@ export function Workspace({
       .includes(query.trim().toLowerCase()),
   );
   return (
-    <div className="workspaceBar">
+    <div className="workspaceSlot">
       <Picker
         kind="workspace"
         disabled={busy}
