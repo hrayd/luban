@@ -7,7 +7,6 @@ import type {
 } from "../../packages/protocol/index.js";
 import { Icon } from "./Icon.js";
 
-export const basename = (path: string) => path.split(/[\\/]/).at(-1) || path;
 function Picker({
   kind,
   level,
@@ -91,8 +90,6 @@ type Folder = { id: string; cwd: string };
 export function Workspace({
   cwd,
   independent,
-  bound,
-  unavailable,
   projects,
   home,
   open,
@@ -100,8 +97,6 @@ export function Workspace({
 }: {
   cwd: string;
   independent: boolean;
-  bound: boolean;
-  unavailable?: boolean;
   projects: Folder[];
   home: (folder?: Folder) => void;
   open: () => void;
@@ -118,63 +113,46 @@ export function Workspace({
       <Picker
         kind="workspace"
         disabled={busy}
-        label={
-          unavailable
-            ? "工作区不可用"
-            : independent
-              ? bound
-                ? "不在项目中工作"
-                : "选择项目"
-              : projectName(cwd, projects)
-        }
+        label={independent ? "选择项目" : projectName(cwd, projects)}
         title={cwd}
         onClose={() => filter("")}
       >
-        {bound ? (
-          <button disabled={unavailable} onClick={open}>
-            <Icon name="folder" />
-            打开工作目录
-          </button>
-        ) : (
-          <>
-            <label className="projectFilter">
-              <Icon name="search" />
-              <input
-                type="search"
-                aria-label="搜索项目"
-                placeholder="搜索项目"
-                value={query}
-                onChange={(e) => filter(e.target.value)}
-              />
-            </label>
-            <div className="projectList">
-              {matches.map((f) => (
-                <button
-                  key={f.id}
-                  title={f.cwd}
-                  aria-pressed={!independent && cwd === f.cwd}
-                  onClick={() => home(f)}
-                >
-                  <Icon name="folder" />
-                  <span>{projectName(f.cwd, projects)}</span>
-                  {!independent && cwd === f.cwd && <Icon name="check" />}
-                </button>
-              ))}
-              {!matches.length && (
-                <p>{projects.length ? "没有匹配的项目" : "暂无项目"}</p>
-              )}
-            </div>
-            <button onClick={open}>
-              <Icon name="plus" />
-              新建项目
+        <label className="projectFilter">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="搜索项目"
+            placeholder="搜索项目"
+            value={query}
+            onChange={(e) => filter(e.target.value)}
+          />
+        </label>
+        <div className="projectList">
+          {matches.map((f) => (
+            <button
+              key={f.id}
+              title={f.cwd}
+              aria-pressed={!independent && cwd === f.cwd}
+              onClick={() => home(f)}
+            >
+              <Icon name="folder" />
+              <span>{projectName(f.cwd, projects)}</span>
+              {!independent && cwd === f.cwd && <Icon name="check" />}
             </button>
-            <button onClick={() => home()} aria-pressed={independent}>
-              <Icon name="close" />
-              <span>不在项目中工作</span>
-              {independent && <Icon name="check" />}
-            </button>
-          </>
-        )}
+          ))}
+          {!matches.length && (
+            <p>{projects.length ? "没有匹配的项目" : "暂无项目"}</p>
+          )}
+        </div>
+        <button onClick={open}>
+          <Icon name="plus" />
+          新建项目
+        </button>
+        <button onClick={() => home()} aria-pressed={independent}>
+          <Icon name="close" />
+          <span>不在项目中工作</span>
+          {independent && <Icon name="check" />}
+        </button>
       </Picker>
     </div>
   );

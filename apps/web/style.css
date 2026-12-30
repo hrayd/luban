@@ -644,7 +644,10 @@ aside > button svg,
 
 .composer textarea {
   font-size: 15px;
-  min-height: 54px;
+  field-sizing: content;
+  min-height: calc(2lh + 6px);
+  max-height: calc(8lh + 6px);
+  overflow-y: auto;
   padding: 3px 6px;
 }
 .composer .primary:disabled {

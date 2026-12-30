@@ -7,6 +7,7 @@ export function SessionOptions({
   disabled,
   canCompact,
   compact,
+  openFolder,
   rename,
   remove,
 }: {
@@ -14,6 +15,7 @@ export function SessionOptions({
   disabled: boolean;
   canCompact: boolean;
   compact: () => void;
+  openFolder: () => void;
   rename: (title: string) => void;
   remove: () => void;
 }) {
@@ -52,6 +54,17 @@ export function SessionOptions({
         >
           <Icon name="rename" />
           重命名
+        </button>
+        <button
+          title={view.cwd}
+          disabled={disabled || view.unavailable}
+          onClick={() => {
+            menu.current?.hidePopover();
+            openFolder();
+          }}
+        >
+          <Icon name="folder" />
+          打开工作目录
         </button>
         <button
           disabled={disabled || view.running || !canCompact}

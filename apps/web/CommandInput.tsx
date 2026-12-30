@@ -4,6 +4,7 @@ import {
   Fragment,
   useLayoutEffect,
   type ReactNode,
+  type RefObject,
   type ComponentProps,
 } from "react";
 import type {
@@ -32,6 +33,7 @@ type Row = {
   browse?: () => void;
 };
 export function CommandInput({
+  editor,
   state,
   cwd,
   project,
@@ -52,6 +54,7 @@ export function CommandInput({
   workspace,
   children,
 }: {
+  editor: RefObject<HTMLTextAreaElement | null>;
   state: State;
   cwd: string;
   project?: string;
@@ -72,8 +75,7 @@ export function CommandInput({
   workspace: ReactNode;
   children: ReactNode;
 }) {
-  const editor = useRef<HTMLTextAreaElement>(null),
-    list = useRef<HTMLDivElement>(null),
+  const list = useRef<HTMLDivElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const [menu, show] = useState<Menu>(),
     [index, highlight] = useState(0),

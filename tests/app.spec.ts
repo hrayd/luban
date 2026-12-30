@@ -176,6 +176,10 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     await expect(desktop.locator("textarea")).toHaveValue("整理会议");
     await desktop.getByRole("button", { name: "发送" }).click();
     await expect(desktop.getByText("纪要已生成")).toBeVisible();
+    await expect(desktop.locator("textarea")).toBeFocused();
+    await desktop.keyboard.type("next");
+    await expect(desktop.locator("textarea")).toHaveValue("next");
+    await desktop.locator("textarea").clear();
     await expect(desktop.locator("article table")).toBeVisible();
     await expect(desktop.locator("article img, article script")).toHaveCount(0);
     expect(await desktop.evaluate(() => window.executed)).toBeUndefined();
@@ -186,7 +190,13 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     const ticket = await openFromButton(app, desktop);
     await web.goto(ticket);
     await expect(web.getByText("纪要已生成")).toBeVisible();
-    await expect(web.locator("button.workspace")).toHaveAttribute("title", cwd);
+    await expect(web.locator("button.workspace")).toHaveCount(0);
+    await web.getByLabel("会话选项").click();
+    const openFolder = web.getByRole("button", { name: "打开工作目录" });
+    await expect(openFolder).toHaveAttribute("title", cwd);
+    await app.evaluate(() => (global.opened = ""));
+    await openFolder.click();
+    await expect.poll(() => app.evaluate(() => global.opened)).toBe(cwd);
     await web.reload();
     await expect(web.getByText("纪要已生成")).toHaveCount(1);
     expect(web.url()).not.toContain("#");
@@ -435,6 +445,59 @@ test("both entrances use desktop picker without creating a default folder", asyn
     await app.close();
   }
 });
+test("composer grows from two to eight lines and focuses after project selection", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-composer-"));
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "luban-project-")));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    await app.firstWindow();
+    await page.goto(await browserTicket(app));
+    const editor = page.locator("textarea");
+    const workspace = page.locator("button.workspace");
+    await page.getByText("新建会话", { exact: true }).click();
+    await expect(editor).toBeFocused();
+    const measure = () => editor.evaluate(el => {
+      const style = getComputedStyle(el);
+      const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      return {
+        lines: Math.round((el.clientHeight - padding) / parseFloat(style.lineHeight)),
+        scroll: el.scrollHeight > el.clientHeight + 1,
+      };
+    });
+    expect(await measure()).toEqual({ lines: 2, scroll: false });
+    await page.keyboard.type("draft");
+    await app.evaluate((_, folder) => (global.pick = folder), project);
+    await workspace.click();
+    await page.getByRole("button", { name: "新建项目" }).click();
+    await expect(workspace).toHaveAttribute("title", project);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue("");
+    const lines = (n: number) => Array(n).fill("会议纪要").join("\n");
+    await editor.fill(lines(6));
+    expect(await measure()).toEqual({ lines: 6, scroll: false });
+    await editor.fill(lines(12));
+    expect(await measure()).toEqual({ lines: 8, scroll: true });
+    await editor.fill("整理会议纪要".repeat(10));
+    await page.setViewportSize({ width: 320, height: 480 });
+    expect((await measure()).lines).toBeGreaterThan(2);
+    await editor.clear();
+    expect(await measure()).toEqual({ lines: 2, scroll: false });
+    await workspace.click();
+    await page.getByRole("button", { name: "不在项目中工作" }).click();
+    await expect(editor).toHaveValue("draft");
+    await expect(editor).toBeFocused();
+    await workspace.click();
+    await expect(page.getByRole("searchbox")).toBeFocused();
+    await page.locator(".projectList button").first().click();
+    await expect(workspace).toHaveAttribute("title", project);
+    await expect(editor).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
 test("Web reload restores separate drafts, project and large picture in this tab", async ({
   page,
   context,
@@ -1683,7 +1746,8 @@ test("round two stable target, request recovery and visible differences", async 
     const editor = page.locator("textarea"),
       restore = page.getByText("恢复到输入框"),
       model = page.locator("button.model");
-    await expect(page.locator("button.workspace")).toHaveText("a/演练");
+    await expect(page.locator(".sessionMenu button[title='/a/演练']")).toHaveCount(1);
+    await expect(page.locator("button.workspace")).toHaveCount(0);
     await editor.fill("未发送");
     await expect(restore).toBeDisabled();
     await editor.clear();
@@ -1904,9 +1968,8 @@ test("round two cross-state pointer, composition and long changes on both client
           });
           await page.reload();
           await expect(model).toBeEnabled();
-          await expect(page.locator("button.workspace")).toHaveText(
-            "甲/归档/会议",
-          );
+          await expect(page.locator("button.workspace")).toHaveCount(0);
+          await expect(page.locator(".sessionMenu button[title='/甲/归档/会议']")).toHaveCount(1);
           await expect(page.getByText(/没有可用差异/)).toBeVisible();
           const summary = page.getByText("查看差异");
           await summary.scrollIntoViewIfNeeded();

@@ -12,7 +12,7 @@ import {
   hasTicket,
   tab,
 } from "./client.js";
-import { basename, Workspace, ModelPicker } from "./Selectors.js";
+import { Workspace, ModelPicker } from "./Selectors.js";
 import { SessionList } from "./SessionList.js";
 import { SessionOptions } from "./SessionOptions.js";
 import { ContextMeter } from "./ContextMeter.js";
@@ -84,6 +84,8 @@ function Desk() {
   const choose = (project?: Project) => set({ project });
   const [owner, occupied] = useState<string>();
   const [prepared, prepare] = useState<{ id: string; cwd: string }>();
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const focusAfterAction = useRef<Element | null>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [collapsed, collapse] = useState(
@@ -287,6 +289,13 @@ function Desk() {
     )
       end.current?.scrollIntoView({ block: "nearest" });
   }, [state?.view?.messages, settings]);
+  useLayoutEffect(() => {
+    const trigger = focusAfterAction.current;
+    if (!trigger || busy || current !== (sessionId ?? "")) return;
+    focusAfterAction.current = null;
+    if (document.activeElement === trigger || document.activeElement === document.body)
+      editor.current?.focus({ preventScroll: true });
+  });
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
   const { connection: info, view: v } = state,
     chosen =
@@ -298,6 +307,7 @@ function Desk() {
     switching = v && v.connectionId !== selected?.id && !!selected,
     p = v?.pending;
   function home(folder?: { id: string; cwd: string }) {
+    focusAfterAction.current = document.activeElement;
     closeDrawer();
     choose(folder);
     show(false);
@@ -312,12 +322,6 @@ function Desk() {
     v?.cwd ??
     folder?.cwd ??
     state.parent + (state.parent.includes("\\") ? "\\" : "/") + preview;
-  const independent = v
-    ? !state.projects.some((f) => f.cwd === cwd) &&
-      (basename(cwd) === preview ||
-        /^\d{4}-\d{2}-\d{2}-[a-f0-9]{8}$/.test(basename(cwd)))
-    : !project;
-
   function compact() {
     if (v)
       void act("compact", {
@@ -401,6 +405,8 @@ function Desk() {
     target((old) => ({ ...old, [draftKey]: "" }));
   }
   async function act(url: string, data: object = {}) {
+    if (url === "send" || url === "supplement")
+      focusAfterAction.current = document.activeElement;
     wait(true);
     set({ error: "" });
     try {
@@ -558,6 +564,7 @@ function Desk() {
               disabled={busy || offline}
               canCompact={!v.unavailable && !!selected && !switching}
               compact={compact}
+              openFolder={() => act("open")}
               rename={(title) => act("history", { action: "rename", title })}
               remove={() => act("history", { action: "delete" })}
             />
@@ -638,7 +645,7 @@ function Desk() {
             <div className="intro">
               <Icon name="mark" />
               <h2>
-                {!independent ? (
+                {project ? (
                   <>
                     <span>想在「</span>
                     <span className="projectName" title={cwd}>
@@ -796,19 +803,18 @@ function Desk() {
             )}
             <CommandInput
               key={draftKey + "|" + cwd}
+              editor={editor}
               workspace={
-                <Workspace
-                  cwd={cwd}
-                  independent={independent}
-                  bound={!!v}
-                  unavailable={v?.unavailable}
-                  projects={state.projects}
-                  home={openRecent}
-                  open={() =>
-                    v ? act("open") : act("folder", { action: "project" })
-                  }
-                  busy={busy}
-                />
+                !v && (
+                  <Workspace
+                    cwd={cwd}
+                    independent={!project}
+                    projects={state.projects}
+                    home={openRecent}
+                    open={() => act("folder", { action: "project" })}
+                    busy={busy}
+                  />
+                )
               }
               state={state}
               cwd={cwd}
