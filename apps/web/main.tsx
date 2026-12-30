@@ -3,7 +3,14 @@ import { projectName } from "./project-name.js";
 import { CommandInput } from "./CommandInput.js";
 import type { ComposerMode, WebTarget } from "../../packages/protocol/index.js";
 import { defaultFolder as preview } from "../default-folder.js";
-import { connect, request, subscribe } from "./client.js";
+import {
+  connect,
+  request,
+  subscribe,
+  unauthorized,
+  hasTicket,
+  tab,
+} from "./client.js";
 import { basename, Workspace, ModelPicker } from "./Selectors.js";
 import { SessionList } from "./SessionList.js";
 import { SessionOptions } from "./SessionOptions.js";
@@ -31,7 +38,8 @@ const useDesk = create<{
   offline: boolean;
 }>(() => ({ error: "", offline: false }));
 const set = useDesk.setState;
-let current = sessionStorage.current || "",
+const readFailure = "读取失败，请刷新或从应用菜单重新打开。";
+let current = tab.current || "",
   seq = 0;
 async function refresh(): Promise<void> {
   const n = ++seq;
@@ -41,10 +49,10 @@ async function refresh(): Promise<void> {
     );
     if (n === seq) {
       if (current && !state.view) {
-        current = sessionStorage.current = "";
+        current = tab.current = "";
         set({ error: "原会话已移除或索引不可用。" });
       }
-      set({ state });
+      set(useDesk.getState().error === readFailure ? { state, error: "" } : { state });
     }
   } catch (err) {
     if (n !== seq) return;
@@ -54,15 +62,15 @@ async function refresh(): Promise<void> {
       "status" in err &&
       err.status === 400
     ) {
-      current = sessionStorage.current = "";
+      current = tab.current = "";
       set({ error: err.message });
       return refresh();
     }
-    set({ error: "读取失败，请刷新或从应用菜单重新打开。" });
+    set({ error: readFailure });
   }
 }
 function select(id: string) {
-  current = sessionStorage.current = id;
+  current = tab.current = id;
   set({ error: "" });
   void refresh();
 }
@@ -197,7 +205,13 @@ function Desk() {
     follow.current = true;
   }, [state?.view?.id, settings]);
   useEffect(() => {
-    if (follow.current && (state?.view?.running || !end.current?.closest("article")?.querySelector(".changes[open], .runReview[open]")))
+    if (
+      follow.current &&
+      (state?.view?.running ||
+        !end.current
+          ?.closest("article")
+          ?.querySelector(".changes[open], .runReview[open]"))
+    )
       end.current?.scrollIntoView({ block: "nearest" });
   }, [state?.view?.messages, settings]);
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
@@ -318,13 +332,13 @@ function Desk() {
     set({ error: "" });
     try {
       const receipt = url === "send" ? crypto.randomUUID() : undefined;
-      if (receipt) sessionStorage.pending = receipt;
+      if (receipt) tab.pending = receipt;
       const result = await request("/" + (url === "compact" ? "send" : url), {
         id: v?.id,
         receipt,
         ...data,
       });
-      if (receipt) delete sessionStorage.pending;
+      if (receipt) delete tab.pending;
       if (
         url === "history" &&
         (data as { action: string }).action === "delete"
@@ -367,7 +381,7 @@ function Desk() {
           if (await recover()) clearSent();
           return;
         }
-        delete sessionStorage.pending;
+        delete tab.pending;
       }
       occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
@@ -470,7 +484,7 @@ function Desk() {
             <div>
               <b>已连接本机 Luban</b>
               <p>
-                {sessionStorage.desktopDrafts &&
+                {tab.desktopDrafts &&
                   "请先保存桌面端未发送的文字和图片。"}
                 可以关闭桌面窗口，请勿退出 Luban。
               </p>
@@ -649,9 +663,7 @@ function Desk() {
               <button onClick={() => act("blank")}>新建空白会话</button>
             </p>
           )}
-          {selected?.tools === false && (
-            <p>仅支持文本对话</p>
-          )}
+          {selected?.tools === false && <p>仅支持文本对话</p>}
           {v?.running && !v.compacting && !p && !v.stopping && draft.trim() && (
             <div className="supplements" aria-label="选择补充时机">
               {(["steer", "followUp"] as const).map((mode) => (
@@ -835,14 +847,14 @@ createRoot(document.getElementById("root")!).render(<Desk />);
 // A missing response is reconciled only by reads. Never replay the original POST.
 async function recover() {
   let accepted = false;
-  const key = sessionStorage.pending;
+  const key = tab.pending;
   if (key) {
     try {
       const { id } = await request("/receipt?key=" + encodeURIComponent(key));
-      if (id && key === sessionStorage.pending) {
+      if (id && key === tab.pending) {
         accepted = true;
-        current = sessionStorage.current = id;
-        delete sessionStorage.pending;
+        current = tab.current = id;
+        delete tab.pending;
         set({ error: "已核实发送成功，请查看会话。" });
       } else set({ error: "回执未知，请先核对历史，不会自动重发。" });
     } catch {
@@ -871,7 +883,12 @@ async function watch() {
       });
     } catch (e) {
       if ((e as { status?: number }).status === 401) {
-        set({ offline: true, error: "配对过期，请从应用菜单重新打开。" });
+        seq++;
+        set({
+          state: undefined,
+          offline: true,
+          error: desktop ? "配对过期，请从应用菜单重新打开。" : unauthorized,
+        });
         return;
       }
       set({ offline: true });
@@ -881,20 +898,27 @@ async function watch() {
   }
 }
 connect()
-  .then((target) => {
+  .then(({ target, warning }) => {
+    if (warning) set({ error: warning });
     if (target) {
-      current = sessionStorage.current = target.session || "";
+      current = tab.current = target.session || "";
       if (target.project) {
         if (target.cwd)
           set({ project: { id: target.project, cwd: target.cwd } });
         else set({ error: "原项目不可用，请重新选择项目。" });
       }
-      sessionStorage.desktopDrafts = target.drafts ? "1" : "";
+      tab.desktopDrafts = target.drafts ? "1" : "";
     }
     return watch();
   })
-  .catch(() =>
-    set({ offline: true, error: "连接失效，请从应用菜单重新打开。" }),
+  .catch((e) =>
+    set({
+      offline: true,
+      error:
+        !desktop && e?.status === 401 && !hasTicket
+          ? unauthorized
+          : "连接失效，请从应用菜单重新打开。",
+    }),
   );
 
 async function readBase64(file: File) {

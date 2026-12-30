@@ -584,7 +584,12 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
       ),
     ).toBe(400);
     expect(readFileSync(join(snapshot.view.cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
-    await expect(web.getByText(/连接中断/)).toBeVisible();
+    if (new URL(web.url()).port === "16888") {
+      await expect(web.getByText(/上次运行中断/)).toBeVisible();
+      await expect(web.getByText(/连接中断|读取失败|允许一次/)).toHaveCount(0);
+    } else {
+      await expect(web.getByText(/连接中断/)).toBeVisible();
+    }
     expect(count).toBe(2);
   } finally {
     await app.close();
@@ -1906,5 +1911,84 @@ test("coding review stays out of ordinary office work", async () => {
     );
   } finally {
     await app.close();
+  }
+});
+
+test("bookmark survives browser and Host restart until desktop revocation", async () => {
+  const { chromium } = await import("@playwright/test");
+  const { rmSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "luban-bookmark-"));
+  const profile = mkdtempSync(join(tmpdir(), "luban-chrome-"));
+  const launch = () => _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  const chrome = () => chromium.launchPersistentContext(profile, { channel: "chrome", headless: true });
+  let app = await launch();
+  let context = await chrome();
+  const bookmark = "http://127.0.0.1:16888/";
+  try {
+    let desk = await app.firstWindow();
+    await expect(desk.locator("aside h1")).toHaveText("Luban");
+    test.skip(desk.url() !== bookmark && await desk.getByText(/书签暂不可用/).isVisible(), "Fixed port is occupied by another process");
+    expect(desk.url()).toBe(bookmark);
+    let web = await context.newPage();
+    await web.goto(bookmark);
+    await expect(web.getByText(/当前浏览器尚未授权/)).toBeVisible();
+    await web.goto(await browserTicket(app));
+    await web.reload();
+    await expect(web.locator("aside h1")).toHaveText("Luban");
+    expect(web.url()).toBe(bookmark);
+    const first = await web.evaluate(() => sessionStorage.token);
+    await context.close();
+    await app.close();
+    app = await launch();
+    desk = await app.firstWindow();
+    await expect(desk.locator("aside h1")).toHaveText("Luban");
+    context = await chrome();
+    web = await context.newPage();
+    await web.goto(bookmark);
+    await expect(web.locator("aside h1")).toHaveText("Luban");
+    expect(await web.evaluate(() => sessionStorage.token)).not.toBe(first);
+    const previous = await web.evaluate(() => sessionStorage.token);
+    await app.close();
+    app = await launch();
+    desk = await app.firstWindow();
+    await expect(desk.locator("aside h1")).toHaveText("Luban");
+    await expect.poll(() => web.evaluate(() => sessionStorage.token)).not.toBe(previous);
+    await expect(web.locator("aside h1")).toHaveText("Luban");
+    const other = await context.newPage();
+    await other.goto(bookmark);
+    await expect(other.locator("aside h1")).toHaveText("Luban");
+    await desk.getByRole("button", {name:"设置",exact:true}).click();
+    await desk.getByRole("button", {name:"工作区",exact:true}).click();
+    await desk.getByText("撤销所有浏览器授权").click();
+    await desk.getByText("取消",{exact:true}).click();
+    await desk.getByText("撤销所有浏览器授权").click();
+    await desk.getByText("确认撤销").click();
+    for(const tab of [web,other]){
+      await expect(tab.getByText(/当前浏览器尚未授权/)).toBeVisible();
+      await tab.reload();
+      await expect(tab.getByText(/当前浏览器尚未授权/)).toBeVisible();
+    }
+    await desk.reload();
+    await expect(desk.locator("aside h1")).toHaveText("Luban");
+    await web.close();
+    web = await context.newPage();
+    await web.goto(await browserTicket(app));
+    await expect(web.locator("aside h1")).toHaveText("Luban");
+    const blocked = await context.newPage();
+    await blocked.addInitScript(() => {
+      for(const name of ["indexedDB", "sessionStorage"])
+        Object.defineProperty(window,name,{get(){throw new DOMException("blocked","SecurityError");}});
+    });
+    await blocked.goto(await browserTicket(app));
+    await expect(blocked.getByText(/无法记住此浏览器/)).toBeVisible();
+    await expect(blocked.locator("aside h1")).toHaveText("Luban");
+    await blocked.reload();
+    await expect(blocked.getByText(/当前浏览器尚未授权/)).toBeVisible();
+  } finally {
+    await context.close();
+    await app.close();
+    for (const path of [profile, dir]) rmSync(path, {recursive:true,force:true});
   }
 });

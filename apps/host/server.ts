@@ -1,3 +1,4 @@
+import { BrowserTrust } from "./browser-trust.js";
 import { references } from "./references.js";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { report } from "../diagnostics.js";
@@ -24,6 +25,7 @@ export async function listen(
   web: string,
   link?: Link,
   options?: {
+    webPort?: number;
     system?: string;
     version?: string;
     cli?: string;
@@ -35,17 +37,29 @@ export async function listen(
   },
 ) {
   const api = Fastify({ bodyLimit: 1024 * 1024 });
-  const tickets = new Map<string, { expiry: number; target?: WebTarget }>(),
-    clients = new Map<string, number>();
-  const streams = new Set<ServerResponse>();
+  const tickets = new Map<
+      string,
+      { expiry: number; browser: boolean; target?: WebTarget }
+    >(),
+    clients = new Map<string, { expiry: number; browser: boolean }>();
+  const trust = options?.webPort ? new BrowserTrust(options.data) : undefined;
+  let temporary = false;
+  function issue(browser: boolean) {
+    const now = Date.now();
+    for (const [id, item] of clients)
+      if (item.expiry <= now) clients.delete(id);
+    const token = nonce();
+    clients.set("Bearer " + token, { browser, expiry: now + 12 * 3600000 });
+    return token;
+  }
+  const streams = new Map<ServerResponse, boolean>();
   let origin = "";
-  function ticket(target?: WebTarget) {
+  function ticket(target?: WebTarget, browser = true) {
     const now = Date.now();
     for (const [id, entry] of tickets)
       if (entry.expiry <= now) tickets.delete(id);
-    for (const [id, expiry] of clients) if (expiry <= now) clients.delete(id);
     const key = nonce();
-    tickets.set(key, { expiry: now + 30000, target });
+    tickets.set(key, { expiry: now + 30000, browser, target });
     return origin + "/#" + key;
   }
   let running = false,
@@ -57,7 +71,7 @@ export async function listen(
       options?.activity?.(running);
     }
     if (closingHost) return;
-    for (const res of streams)
+    for (const res of streams.keys())
       if (!res.writableEnded && !res.destroyed) res.write("data: update\n\n");
   }
   api.addHook("onRequest", async (req, res) => {
@@ -80,30 +94,66 @@ export async function listen(
     if (req.routeOptions.url?.startsWith("/api/")) {
       if (req.method === "POST" && h.origin !== origin)
         return res.code(403).send();
-      if (req.routeOptions.url === "/api/pair") return;
-      if ((clients.get(h.authorization || "") || 0) <= Date.now())
+      if (
+        ["/api/pair", "/api/challenge", "/api/resume"].includes(
+          req.routeOptions.url,
+        )
+      )
+        return;
+      if ((clients.get(h.authorization || "")?.expiry || 0) <= Date.now())
         return res.code(401).send();
     }
   });
-  api.post<{ Body: { ticket: string } }>("/api/pair", async (req, res) => {
-    const key = req.body?.ticket,
-      entry = tickets.get(key);
-    tickets.delete(key);
-    if (!entry || entry.expiry <= Date.now()) return res.code(401).send();
-    const token = nonce();
-    clients.set("Bearer " + token, Date.now() + 12 * 3600000);
-    const target = entry.target;
-    if (target?.project && work) {
-      try {
-        // Also resolve temporary bindings for a blank session in an existing directory.
-        const cwd = work.folders.resolve(target.project);
-        return { token, target: { ...target, cwd } };
-      } catch {
-        // Keep pairing usable if the project disappeared between click and pairing.
-      }
-    }
-    return { token, target };
+  api.post<{ Body: { key: string } }>("/api/challenge", async (req, res) => {
+    const challenge = !temporary && trust?.challenge(req.body?.key);
+    return challenge ? { challenge } : res.code(401).send();
   });
+  api.post<{ Body: { challenge: string; signature: string } }>(
+    "/api/resume",
+    async (req, res) => {
+      if (temporary || !trust?.accept(req.body?.challenge, req.body?.signature))
+        return res.code(401).send();
+      return { token: issue(true) };
+    },
+  );
+  api.post("/api/revoke-browsers", async (req, res) => {
+    if (clients.get(req.headers.authorization!)?.browser !== false)
+      return res.code(403).send();
+    trust?.revoke();
+    for (const [id, item] of tickets) if (item.browser) tickets.delete(id);
+    for (const [id, item] of clients) if (item.browser) clients.delete(id);
+    for (const [stream, browser] of streams) if (browser) stream.end();
+    return {};
+  });
+  api.post<{ Body: { ticket: string; key?: string } }>(
+    "/api/pair",
+    async (req, res) => {
+      const key = req.body?.ticket,
+        entry = tickets.get(key);
+      tickets.delete(key);
+      if (!entry || entry.expiry <= Date.now()) return res.code(401).send();
+      let warning;
+      if (entry.browser && trust && !temporary) {
+        try {
+          trust.remember(req.body.key!);
+        } catch {
+          warning = "无法记住此浏览器。下次请从 Luban 桌面端打开。";
+        }
+      }
+      const token = issue(entry.browser);
+      const target = entry.target;
+      if (target?.project && work) {
+        try {
+          // Also resolve temporary bindings for a blank session in an existing directory.
+          const cwd = work.folders.resolve(target.project);
+          return { token, warning, target: { ...target, cwd } };
+        } catch {
+          // Keep pairing usable if the project disappeared between click and pairing.
+        }
+      }
+      return { token, warning, target };
+    },
+  );
   api.get("/api/skills", async () => {
     if (!options) throw Error();
     const { skills, warnings } = discover(options.data);
@@ -275,7 +325,16 @@ export async function listen(
       desktopTipDismissed: work?.folders.desktopTipDismissed,
       parent: work?.folders.parent,
       projects: work?.folders.list(),
-      warning: work?.warning || work?.folders.warning || link?.warning,
+      warning:
+        [
+          work?.warning || work?.folders.warning || link?.warning,
+          temporary &&
+            "端口 " +
+              options?.webPort +
+              " 已被占用，本次使用临时地址，原书签暂不可用。",
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined,
       history: work?.history(),
       view:
         query.id && work?.history().some((e) => e.id === query.id)
@@ -415,19 +474,25 @@ export async function listen(
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-store",
     });
-    streams.add(out);
+    const client = clients.get(req.headers.authorization!)!;
+    streams.set(out, client.browser);
     out.write("data: ready\n\n");
-    const expiry = setTimeout(
-      () => out.end(),
-      clients.get(req.headers.authorization!)! - Date.now(),
-    );
+    const expiry = setTimeout(() => out.end(), client.expiry - Date.now());
     out.on("close", () => {
       streams.delete(out);
       clearTimeout(expiry);
     });
   });
   await api.register(serve, { root: web });
-  origin = await api.listen({ host: "127.0.0.1", port: 0 });
+  const bind = (port: number) => api.listen({ host: "127.0.0.1", port });
+  try {
+    origin = await bind(options?.webPort ?? 0);
+  } catch (e) {
+    if (!options?.webPort || (e as NodeJS.ErrnoException).code !== "EADDRINUSE")
+      throw e;
+    temporary = true;
+    origin = await bind(0);
+  }
   const closeCli =
     options?.cli && work && link
       ? await serveCli(
@@ -444,7 +509,7 @@ export async function listen(
     async close() {
       closingHost = true;
       closeCli?.();
-      for (const s of streams) s.end();
+      for (const s of streams.keys()) s.end();
       streams.clear();
       const closing = api.close();
       await work?.shutdown();

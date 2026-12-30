@@ -58,6 +58,7 @@ export function Settings({
 }: SettingsProps) {
   const [page, go] = useState<(typeof pages)[number]>(pages[0]);
   const [saving, wait] = useState(false);
+  const [revoking, confirmRevoke] = useState(false);
   const locked = saving || pending;
   const [title] = page;
   return (
@@ -132,9 +133,45 @@ export function Settings({
                   更改
                 </button>
               </div>
-              <p className="prefNote">
-                更改位置不会移动已有文件。
-              </p>
+              <p className="prefNote">更改位置不会移动已有文件。</p>
+              {window.lubanWeb && (
+                <div className="prefRow">
+                  <div>
+                    <h3>浏览器授权</h3>
+                    {revoking && (
+                      <p>
+                        所有浏览器将断开连接，未发送的草稿可能丢失。下次需从桌面端重新打开。
+                      </p>
+                    )}
+                  </div>
+                  {revoking ? (
+                    <>
+                      <button
+                        disabled={locked}
+                        onClick={() => confirmRevoke(false)}
+                      >
+                        取消
+                      </button>
+                      <button
+                        disabled={locked}
+                        onClick={() => {
+                          confirmRevoke(false);
+                          void act("revoke-browsers", {});
+                        }}
+                      >
+                        确认撤销
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      disabled={locked}
+                      onClick={() => confirmRevoke(true)}
+                    >
+                      撤销所有浏览器授权
+                    </button>
+                  )}
+                </div>
+              )}
             </>
           )}
           {title === "技能" && (
