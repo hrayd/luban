@@ -38,7 +38,7 @@
       "!node_modules/pdfjs-dist/wasm/quickjs*"
     ],
     "mac": {
-      "target": "dmg",
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
       "category": "public.app-category.productivity"
     },
     "win": {
@@ -49,6 +49,11 @@
     },
     "electronDist": "node_modules/electron/dist",
     "extraResources": [
+      {
+        "from": "node_modules/electron/dist",
+        "to": "licenses/electron",
+        "filter": ["LICENSE", "LICENSES.chromium.html"]
+      },
       {
         "from": "scripts/cli",
         "to": "cli"

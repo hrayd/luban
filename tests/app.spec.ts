@@ -276,6 +276,22 @@ test("packaged SDK resolves bundled binaries", { tag: "@foreground" }, async () 
   });
   try {
     await app.firstWindow();
+    const resources = await app.evaluate(() => process.resourcesPath);
+    const notices = readFileSync(join(resources, "pi", "THIRD-PARTY.txt"), "utf8");
+    for (const file of [
+      "react-markdown/license", "remark-gfm/license", "tailwindcss/LICENSE",
+      "ignore/LICENSE-MIT", "jszip/LICENSE.markdown",
+    ]) {
+      const license = readFileSync(join("node_modules", file), "utf8");
+      expect(notices.includes(license), file).toBe(true);
+    }
+    const readme = readFileSync("node_modules/data-uri-to-buffer/README.md", "utf8");
+    const section = readme.slice(readme.indexOf("(The MIT License)"));
+    expect(section).toContain("Copyright");
+    expect(notices.includes(section), "data-uri-to-buffer").toBe(true);
+    for (const file of ["LICENSE", "LICENSES.chromium.html"])
+      expect(readFileSync(join(resources, "licenses", "electron", file))
+        .equals(readFileSync(join("node_modules/electron/dist", file))), file).toBe(true);
     const probe = await app.evaluate(
       ({ app, utilityProcess }, [script, dir]) =>
         new Promise((resolve) => {

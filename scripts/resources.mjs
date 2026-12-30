@@ -19,17 +19,13 @@ const targets = {
     "378e973289176ca0c6054054ee7f631a065874a352bf43f0fa60ef079b6ba715",
     "0570263812089120bc2a5d84f9e65cd0c25e4a4d724c80075c357239c74ae904",
   ],
-  "darwin-x64": [
-    "x86_64-apple-darwin",
-    "64811cb24e77cac3057d6c40b63ac9becf9082eedd54ca411b475b755d334882",
-    "50d30f13fe3d5914b14c4fff5abcbd4d0cdab4b855970a6956f4f006c17117a3",
-  ],
   "win32-x64": [
     "x86_64-pc-windows-msvc",
     "124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a",
     "318aa2a6fa664325933e81fda60d523fff29444129e91ebf0726b5b3bcd8b059",
   ],
 };
+if (!Object.hasOwn(targets, platform)) throw Error("不支持的构建平台：" + platform);
 const [target, rg, fd] = targets[platform];
 const out = ".luban/resources";
 rmSync(out, { recursive: true, force: true });
@@ -89,12 +85,23 @@ function collect(dependencies, root) {
       " " +
       manifest.version +
       " " +
-      JSON.stringify(manifest.license) +
+      JSON.stringify(manifest.license ?? manifest.licenses ?? "NOASSERTION") +
       "\n";
-    for (const f of readdirSync(dir).filter((f) =>
-      /^(licen[cs]e|notice)(\.(md|txt))?$/i.test(f),
-    ))
-      notices += readFileSync(join(dir, f), "utf8") + "\n";
+    const files = readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
+    const licenses = files.filter((f) =>
+      /^(licen[cs]e|notice|copying)([-_][\w-]+)?(\.(md|markdown|txt))?$/i.test(f),
+    );
+    for (const f of licenses) notices += readFileSync(join(dir, f), "utf8") + "\n";
+    if (!licenses.length) {
+      const readme = files.find((f) => /^readme\.(md|markdown)$/i.test(f));
+      if (readme) {
+        const text = readFileSync(join(dir, readme), "utf8");
+        const start = text.search(/^(?:#+ +)?licen[cs]e\s*$/im);
+        if (start >= 0) notices += text.slice(start) + "\n";
+      }
+    }
     collect(
       {
         ...manifest.dependencies,
@@ -105,7 +112,14 @@ function collect(dependencies, root) {
     );
   }
 }
-collect(JSON.parse(readFileSync("package.json")).dependencies, resolve("."));
+const { dependencies, devDependencies } = JSON.parse(readFileSync("package.json"));
+// These build dependencies also ship in the compiled Web assets.
+collect({
+  ...dependencies,
+  "react-markdown": devDependencies["react-markdown"],
+  "remark-gfm": devDependencies["remark-gfm"],
+  tailwindcss: devDependencies.tailwindcss,
+}, resolve("."));
 notices += "\nSkia\n" + readFileSync("licenses/Skia.txt", "utf8");
 for (const name of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
   const dir = join("node_modules/pdfjs-dist", name);
