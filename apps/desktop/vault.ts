@@ -9,7 +9,7 @@ export function vault(path: string, storage: Protection) {
   return {
     read() {
       try {
-        if (storage.isEncryptionAvailable() && existsSync(path))
+        if (existsSync(path) && storage.isEncryptionAvailable())
           return storage.decryptString(readFileSync(path));
       } catch {
         /* Locked keychain: retain ciphertext for the next launch. */

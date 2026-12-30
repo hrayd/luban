@@ -1,9 +1,27 @@
 import { test, expect, vi } from "vitest";
 import { Link } from "../apps/host/connection.js";
-import { vault } from "../apps/desktop/vault.js";
+import { readConnection, vault } from "../apps/desktop/vault.js";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+
+test("startup only queries the keychain after a credential is saved", () => {
+  const data = mkdtempSync(join(tmpdir(), "vault-"));
+  const protection = {
+    isEncryptionAvailable: vi.fn(() => true),
+    encryptString: (s: string) => Buffer.from(s).reverse(),
+    decryptString: vi.fn((b: Buffer) => Buffer.from(b).reverse().toString()),
+  };
+  expect(readConnection(data, protection)).toMatchObject({ key: "", locked: false });
+  expect(protection.isEncryptionAvailable).not.toHaveBeenCalled();
+  expect(protection.decryptString).not.toHaveBeenCalled();
+
+  const file = join(data, "connection.bin");
+  expect(vault(file, protection).save("fictional")).toBe(true);
+  expect(readConnection(data, protection)).toEqual({ file, key: "fictional", locked: false });
+  expect(protection.decryptString).toHaveBeenCalledOnce();
+});
+
 test("protected restart, errors and session only", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "vault-")), "credential");
   const protection = {

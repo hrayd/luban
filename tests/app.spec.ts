@@ -29,11 +29,18 @@ async function selectRemote(page: Page, id = "deepseek-flash") {
   await page.getByRole("dialog").getByRole("button", { name: "保存", exact: true }).click();
 }
 
+function isolatedProfile(dir: string) {
+  return [
+    "--user-data-dir=" + dir,
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+  ];
+}
+
 test("desktop", { tag: "@foreground" }, async () => {
   const executablePath = process.env.LUBAN_EXE || createRequire(import.meta.url)("electron");
   const args = [
     ...(process.env.LUBAN_EXE ? [] : ["."]),
-    "--user-data-dir=" + mkdtempSync(join(tmpdir(), "luban-")),
+    ...isolatedProfile(mkdtempSync(join(tmpdir(), "luban-"))),
   ];
   const app = await _electron.launch({ args, executablePath });
   let url = "";
@@ -272,7 +279,7 @@ test("packaged SDK resolves bundled binaries", { tag: "@foreground" }, async () 
   const root = mkdtempSync(join(tmpdir(), "Luban 验收-"));
   const app = await _electron.launch({
     executablePath: process.env.LUBAN_EXE,
-    args: ["--user-data-dir=" + root],
+    args: isolatedProfile(root),
   });
   try {
     await app.firstWindow();
@@ -338,7 +345,7 @@ test("packaged controlled restart and edit", { tag: "@foreground" }, async () =>
   const run = async () => {
     const app = await _electron.launch({
       executablePath: process.env.LUBAN_EXE,
-      args: ["--user-data-dir=" + dir],
+      args: isolatedProfile(dir),
     });
     try {
       await app.firstWindow();
