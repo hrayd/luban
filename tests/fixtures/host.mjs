@@ -53,6 +53,8 @@ globalThis.fetch = async (url, options) => {
     }
   }
   if (String(options.body).includes("coding-check")) {
+    if (JSON.parse(options.body).reasoning_effort !== "low")
+      throw Error("CLI did not inherit the saved thinking level");
     if (!String(options.body).includes("fixture-guidance"))
       throw Error("missing project context");
     const shell = process.platform === "win32" ? "powershell" : "bash";

@@ -706,6 +706,15 @@ async function checkConnections(web?: Page) {
       await expect(draft).toBeVisible();
     }
     await add("first-fiction");
+    await settings.click();
+    const thinking = page.getByLabel("deepseek-flash 推理等级");
+    await expect(thinking).toHaveValue("off");
+    await thinking.selectOption("low");
+    await expect(thinking).toHaveValue("low");
+    await page.getByText("返回应用").click();
+    await settings.click();
+    await expect(thinking).toHaveValue("low");
+    await page.getByText("返回应用").click();
     await draft.fill("写入纪要");
     await page.getByRole("button", { name: "发送" }).click();
     await expect(page.getByText("纪要已生成")).toBeVisible();
@@ -1743,6 +1752,11 @@ test("coding review from CLI to desktop and web", async ({
     await selectRemote(desk);
     await desk.locator(".modelForm button[type=submit]").click();
     await expect(desk.locator('button.model[title*="仅本次"]')).toBeVisible();
+    await desk.getByRole("button", { name: "设置", exact: true }).click();
+    const thinking = desk.getByLabel("deepseek-flash 推理等级");
+    await thinking.selectOption("low");
+    await expect(thinking).toHaveValue("low");
+    await desk.getByText("返回应用").click();
     await app.evaluate((_, p) => (global.pick = p), project);
     await desk.locator("aside").getByText("打开项目").click();
     await expect(desk.locator("footer")).toContainText("AGENTS.md");

@@ -71,7 +71,11 @@ export type ModelOption = {
   context?: number;
   output?: number;
 };
+export type ThinkingLevel =
+  "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type Preset = {
+  thinking?: ThinkingLevel;
+  levels?: ThinkingLevel[];
   lastRequest?: string;
   usedTools?: boolean;
   usedImage?: boolean;

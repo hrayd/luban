@@ -14,6 +14,7 @@ import type {
   WebTarget,
   ComposerMode,
   Picture,
+  ThinkingLevel,
   Config,
   ModelOption,
 } from "../../packages/protocol/index.js";
@@ -136,7 +137,8 @@ export async function listen(
       config?: Config;
       models?: ModelOption[];
       edit?: string;
-      action?: "default" | "remove";
+      action?: "default" | "remove" | "thinking";
+      thinking?: ThinkingLevel;
       id: string;
     };
   }>("/api/model", async (req, res) => {
@@ -149,18 +151,21 @@ export async function listen(
         await Promise.all(
           link.members(id).map((m) => work?.stopConnection(m.id)),
         );
-      const error = action
-        ? await link.manage(id, action === "remove")
-        : req.body.models && (config || req.body.edit)
-          ? await link.configure(
-              key,
-              model,
-              config,
-              req.body.models,
-              req.body.edit,
-              (id) => !!work?.usesConnection(id),
-            )
-          : await link.configureOne(key, model, config);
+      const error =
+        action === "thinking"
+          ? await link.setThinking(id, req.body.thinking)
+          : action
+            ? await link.manage(id, action === "remove")
+            : req.body.models && (config || req.body.edit)
+              ? await link.configure(
+                  key,
+                  model,
+                  config,
+                  req.body.models,
+                  req.body.edit,
+                  (id) => !!work?.usesConnection(id),
+                )
+              : await link.configureOne(key, model, config);
       if (error) return res.code(400).send({ message: error });
       notify();
       return link.status();
@@ -392,7 +397,8 @@ export async function listen(
     },
   );
   api.post<{ Body: Parameters<Work["importText"]>[0] }>(
-    "/api/import", {bodyLimit:17*1024*1024},
+    "/api/import",
+    { bodyLimit: 17 * 1024 * 1024 },
     async ({ body }) => work?.importText(body),
   );
   api.post<{ Body: { id: string; path?: string } }>(

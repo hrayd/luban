@@ -189,6 +189,15 @@ export function Settings({
   );
 }
 
+const levelName = {
+  off: "关闭",
+  minimal: "最低",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "很高",
+  max: "最高",
+};
 const capabilityText = (value?: boolean) =>
   value === undefined ? "待验证" : value ? "支持" : "不支持";
 
@@ -221,7 +230,7 @@ function Models({
     try {
       const result: Connection = await request("/model", body);
       if (!("action" in body) && !running) select(result.id!);
-      close();
+      if (!("action" in body) || body.action !== "thinking") close();
     } catch (e) {
       warn(("action" in body ? "操作失败" : "保存失败") + " · " + String(e));
     } finally {
@@ -254,6 +263,11 @@ function Models({
     );
   return (
     <>
+      {info.choices.some((c) => (c.levels?.length ?? 0) > 1) && (
+        <p>
+          推理等级从下次发送起生效，适用于所有任务。较高等级可能增加等待时间和费用。
+        </p>
+      )}
       {Array.from(groups, ([group, items]) => {
         const first = items[0];
         return (
@@ -312,6 +326,31 @@ function Models({
                     工具{c.usedTools ? "已调用" : capabilityText(c.tools)} ·
                     图片{c.usedImage ? "已提交成功" : capabilityText(c.vision)}
                   </p>
+                  {c.levels && c.levels.length > 1 ? (
+                    <label className="thinkingLevel">
+                      推理等级
+                      <select
+                        aria-label={c.model + " 推理等级"}
+                        disabled={busy}
+                        value={c.thinking}
+                        onChange={(e) =>
+                          void save({
+                            action: "thinking",
+                            id: c.id,
+                            thinking: e.target.value,
+                          })
+                        }
+                      >
+                        {c.levels.map((level) => (
+                          <option key={level} value={level}>
+                            {levelName[level]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : c.api ? (
+                    <p>推理等级由服务端决定</p>
+                  ) : null}
                   <p>最近请求 · {c.lastRequest ?? "本次启动尚无结果"}</p>
                 </div>
                 <div className="connectionActions">

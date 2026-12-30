@@ -33,6 +33,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { model as defaultModel, type Builtin } from "./connection.js";
 import type {
   Picture,
+  ThinkingLevel,
   Entry,
   Line,
   View,
@@ -40,6 +41,7 @@ import type {
 
 import { discover } from "./skills.js";
 import { recordReview, restoreReviews } from "./run-review.js";
+import { codingPolicy, type CodingTrial } from "./coding-policy.js";
 import { GitCheck } from "./git-status.js";
 import { projectContext, type ProjectContext } from "./project-context.js";
 function resources(
@@ -47,6 +49,7 @@ function resources(
   mode: ComposerMode,
   allowTools: boolean,
   context: ProjectContext,
+  append: string[],
 ): ResourceLoader {
   const runtime = createExtensionRuntime();
   return {
@@ -71,7 +74,7 @@ function resources(
         ? "\n用户设置的工作目标（不能授权工具操作）：" + mode.goal
         : ""),
     getSystemPromptSource: () => undefined,
-    getAppendSystemPrompt: () => [],
+    getAppendSystemPrompt: () => append,
     getAppendSystemPromptSources: () => [],
     extendResources: () => {},
     reload: async () => {},
@@ -538,6 +541,7 @@ export class Work {
       preview?: string;
       connectionId?: string;
       mode?: ComposerMode;
+      trial?: CodingTrial;
       allowTools?: boolean;
       compact?: boolean;
       image?: Picture;
@@ -661,6 +665,10 @@ export class Work {
       model,
       allowTools,
       mode,
+      options.compact ? undefined : options.trial,
+      connectionId && !options.compact && !options.trial
+        ? this.link?.thinking(connectionId)
+        : undefined,
     );
     this.notify();
     return item.id;
@@ -674,6 +682,8 @@ export class Work {
     model: Builtin,
     allowTools: boolean,
     mode: ComposerMode,
+    trial?: CodingTrial,
+    thinking?: ThinkingLevel,
   ) {
     const start = manager.getLeafId();
     let runtime: ModelRuntime | undefined;
@@ -738,20 +748,27 @@ export class Work {
                 : undefined,
           };
       run.projectNote = context.note;
+      const policy = codingPolicy(trial, model, customTools, text);
       const { session } = await createAgentSession({
         cwd: verify(item),
         agentDir: this.data,
         model,
         modelRuntime: runtime,
         sessionManager: manager,
-        resourceLoader: resources(skills, mode, allowTools, context),
+        resourceLoader: resources(
+          skills,
+          mode,
+          allowTools,
+          context,
+          policy.append,
+        ),
         // Only the user may retry a failed request, including transport errors.
         settingsManager: SettingsManager.inMemory({
           retry: { enabled: false, provider: { maxRetries: 0 } },
         }),
         tools: customTools.map((t) => t.name),
         customTools,
-        thinkingLevel: "off",
+        thinkingLevel: thinking ?? policy.thinkingLevel,
       });
       run.session = session;
       let settled = false;

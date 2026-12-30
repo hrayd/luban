@@ -609,3 +609,18 @@
   cursor: pointer;
   margin-bottom: 10px;
 }
+
+.thinkingLevel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.thinkingLevel select {
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 4px 8px;
+}

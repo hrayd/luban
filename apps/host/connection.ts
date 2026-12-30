@@ -2,6 +2,8 @@ import { discover, validModelId } from "./discovery.js";
 import { Notice } from "./folders.js";
 import { randomUUID } from "node:crypto";
 import {
+  clampThinkingLevel,
+  getSupportedThinkingLevels,
   getModel,
   getModels,
   getProviders,
@@ -12,6 +14,7 @@ import type {
   Config,
   ModelOption,
   Preset,
+  ThinkingLevel,
 } from "../../packages/protocol/index.js";
 export function noRedirect(fetcher: typeof fetch): typeof fetch {
   return (url, init) => fetcher(url, { ...init, redirect: "error" });
@@ -64,6 +67,7 @@ export const providers = [...new Set(catalog.map((m) => m.provider))].map(
 );
 type Destination = Partial<Config>;
 type BoundConfig = Config & {
+  thinking?: ThinkingLevel;
   dynamic?: boolean;
   context?: number;
   output?: number;
@@ -136,11 +140,17 @@ function resolve(c: BoundConfig): Builtin | undefined {
     )
   )
     return;
+  const baseUrl = url.href.replace(/\/$/, "");
   return {
     provider: c.provider,
     id: c.model,
     name: c.name,
-    baseUrl: url.href.replace(/\/$/, ""),
+    baseUrl,
+    // OpenAI Responses otherwise normalizes optional parameters into required ones.
+    // Pi sends explicit strict:false when the endpoint accepts the strict field.
+    ...(c.api === "openai-responses" && baseUrl === "https://api.openai.com/v1"
+      ? { compat: { supportsStrictMode: true } }
+      : {}),
     api: c.api,
     input: c.vision === false ? ["text"] : ["text", "image"],
     reasoning: false,
@@ -249,13 +259,32 @@ export class Link {
     const s = this.find(id);
     return s ? resolve(s.config)! : model;
   }
+  thinking(id: string): ThinkingLevel {
+    const saved = this.find(id);
+    const level = saved?.config.thinking;
+    // Never round a stale choice up after a catalog change.
+    return level && getSupportedThinkingLevels(this.current(id)).includes(level)
+      ? level
+      : "off";
+  }
+  async setThinking(id: string, level?: ThinkingLevel) {
+    const saved = id && this.find(id);
+    if (!saved) return "连接已移除";
+    const levels = getSupportedThinkingLevels(this.current(id));
+    if (!level || levels.length < 2 || !levels.includes(level))
+      return "该模型不支持所选推理等级";
+    return this.commit(this.list, this.selected, { saved, level });
+  }
   credential(id = this.selected) {
     return this.find(id)?.key ?? "";
   }
   status(): Connection {
     const choices = this.list.map((saved) => {
       const { id, group, config: c } = saved,
-        last = this.results.get(saved);
+        last = this.results.get(saved),
+        selected = resolve(c)!,
+        preset = describe(selected),
+        levels = getSupportedThinkingLevels(selected);
       return {
         lastRequest: last?.error
           ? failures[last.error]
@@ -264,13 +293,18 @@ export class Link {
             : undefined,
         usedTools: last?.tools,
         usedImage: last?.image,
-        ...describe(this.current(id)),
+        ...preset,
+        levels,
+        thinking:
+          c.thinking && levels.includes(c.thinking)
+            ? c.thinking
+            : clampThinkingLevel(selected, "off"),
         id,
         group,
-        provider: c.name || describe(this.current(id)).provider,
+        provider: c.name || preset.provider,
         tools: c.tools,
         api: c.api,
-        vision: c.api ? c.vision : this.current(id).input.includes("image"),
+        vision: c.api ? c.vision : preset.vision,
       };
     });
     return {
@@ -280,20 +314,34 @@ export class Link {
       persistent: this.persistent,
     };
   }
-  private async commit(list: Saved[], selected: string) {
+  private async commit(
+    list: Saved[],
+    selected: string,
+    change?: { saved: Saved; level: ThinkingLevel },
+  ) {
     if (this.warning) return this.warning;
     try {
       const accounts = new Map<string, Account>();
       for (const { id, group, key, config } of list) {
         if (!accounts.has(group))
           accounts.set(group, { id: group, key, models: [] });
-        accounts.get(group)!.models.push({ id, config });
+        accounts
+          .get(group)!
+          .models.push({
+            id,
+            config:
+              change?.saved.id === id
+                ? { ...config, thinking: change.level }
+                : config,
+          });
       }
       const persistent = await this.save(
         JSON.stringify({ accounts: [...accounts.values()], selected }),
       );
       if (!persistent && this.persistent && list.length <= this.list.length)
         return "系统凭据保护不可用，原连接未更改";
+      // Keep in-flight observers bound to this account. Runs already captured their level.
+      if (change) change.saved.config.thinking = change.level;
       this.persistent = persistent;
       for (const saved of this.results.keys())
         if (!list.includes(saved)) this.results.delete(saved);

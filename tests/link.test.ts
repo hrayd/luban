@@ -56,3 +56,47 @@ test("OpenAI credential is bound to the catalog target and never returned in sta
   expect(restore({ provider: "deepseek" }).credential()).toBe("");
   expect(await restore().configureOne("dummy", "unknown")).toBe("模型不可用");
 });
+
+test("thinking belongs to one saved model and cannot enable unknown capabilities", async () => {
+  let raw = "";
+  const link = new Link("", async (data) => {
+    raw = data;
+    return true;
+  });
+  expect(
+    await link.configure("fake", "deepseek-flash", { provider: "deepseek" }, [
+      { id: "deepseek-flash" },
+      { id: "deepseek-v4-pro" },
+    ]),
+  ).toBe("");
+  const [a, b] = link.status().choices;
+  expect(a.thinking).toBe("off");
+  expect(await link.setThinking(a.id!, "medium")).toContain("不支持");
+  const observed = link.observe(a.id!);
+  expect(await link.setThinking(a.id!, "low")).toBe("");
+  observed(undefined, true);
+  expect(link.status().usedTools).toBe(true);
+  expect(await link.setThinking(b.id!, "high")).toBe("");
+  const restored = new Link(raw, async () => false);
+  expect(restored.status().id).toBe(a.id);
+  expect(restored.status().choices.map((m) => m.thinking)).toEqual([
+    "low",
+    "high",
+  ]);
+  expect(await restored.setThinking(a.id!, "max")).toContain("未更改");
+  expect(restored.status().thinking).toBe("low");
+  const stale = new Link(
+    raw.replace('"thinking":"low"', '"thinking":"medium"'),
+    async () => false,
+  );
+  expect(stale.status().thinking).toBe("off");
+  expect(
+    await link.configureOne("fake", "deepseek-flash", {
+      name: "custom",
+      baseUrl: "https://example.invalid/v1",
+      api: "openai-responses",
+    }),
+  ).toBe("");
+  expect(await link.setThinking(link.status().id!, "low")).toContain("不支持");
+  expect(link.status().levels).toEqual(["off"]);
+});
