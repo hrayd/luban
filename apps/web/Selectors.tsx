@@ -269,7 +269,6 @@ function Effort({
           aria-label="推理等级"
           aria-valuetext={label}
           aria-disabled={busy}
-          title="按模型保存，下次发送生效。较高等级可能增加等待时间和费用。"
           onPointerDown={(e) => {
             if (busy) {
               e.preventDefault();
@@ -294,7 +293,7 @@ function Effort({
           }}
         />
       </div>
-      {running && <p>下次发送生效，本轮保持不变</p>}
+      {running && <p>下次发送生效</p>}
     </div>
   );
 }

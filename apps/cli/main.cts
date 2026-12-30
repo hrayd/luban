@@ -110,7 +110,7 @@ async function show(id: string, follow: boolean) {
                 [f.path, ...f.actions, f.status].filter(Boolean).join(" · "),
               ),
               ...m.review.commands.map(
-                (c) => "项目根目录 · " + c.command + " · " + c.result,
+                (c) => c.command + " · " + c.result,
               ),
             ]
               .filter(Boolean)

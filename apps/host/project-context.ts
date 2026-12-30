@@ -14,6 +14,11 @@ export type ProjectContext = {
   files: { path: string; content: string }[];
 };
 
+// Keep the original note in session receipts, including those from older builds.
+export function projectWarning(note?: string) {
+  return note?.startsWith("项目约定未加载") ? note : undefined;
+}
+
 // Pi's default discovery also visits ancestors and the global agent directory.
 export function projectContext(cwd: string): ProjectContext {
   const path = "AGENTS.md";

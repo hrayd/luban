@@ -210,7 +210,7 @@ test("round evidence survives reload and never becomes model input", async () =>
     { path: "旧 文件", status: "开始前已有修改", diffs: [expect.any(String)] },
     { path: "created", status: "未跟踪 · 来源未确认" },
   ]);
-  expect(receipt?.note).toContain("AGENTS.md");
+  expect(receipt?.note).toBeUndefined();
   expect(open().view(id).messages.at(-1)?.review).toEqual(receipt);
   w.start("continue", "fake", id);
   await done(w, id);
@@ -232,6 +232,10 @@ test("round evidence survives reload and never becomes model input", async () =>
     .map((l) => JSON.parse(l));
   const last = lines.at(-1);
   expect(last.customType).toBe("luban.run-review.v1");
+  expect(last.data.note).toContain("AGENTS.md");
+  last.data.note = "项目约定未加载 · 超过 32 KiB";
+  writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  expect(open().view(id).messages.at(-1)?.review?.note).toBe(last.data.note);
   last.data.start = "invalid";
   writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   expect(open().view(id).messages.at(-1)?.review).toBeUndefined();

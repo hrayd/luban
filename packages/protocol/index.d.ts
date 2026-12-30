@@ -12,6 +12,7 @@ export type RunReview = {
   note?: string;
   summary: string;
   warnings: string[];
+  details?: string[];
   files: {
     path: string;
     actions: string[];

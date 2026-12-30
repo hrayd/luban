@@ -1,6 +1,7 @@
 import { normalize } from "node:path";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Line, RunReview } from "../../packages/protocol/index.js";
+import { projectWarning } from "./project-context.js";
 import type { Snapshot } from "./git-status.js";
 import type { Review } from "./tools.js";
 
@@ -144,11 +145,12 @@ function summarize(
   if (commands.some((c) => !/^退出码 0(?: |$)/.test(c.result)))
     warnings.add("有命令需核对");
   if (commands.length && !snapshot)
-    warnings.add("未核对 Git，命令产生的变化可能未列出");
+    warnings.add("Git 状态不可用");
+  const details: string[] = [];
   if (snapshot && commands.length)
-    warnings.add("同状态文件的内容变化可能未列出");
+    details.push("Git 状态未变的文件可能也有修改");
   if (office && (commands.length || written))
-    warnings.add("办公另存见原记录，Git 核对可能只覆盖部分操作");
+    details.push("办公文件另存结果见工具记录");
   const extra = files.size - written;
   const summary =
     written || extra || commands.length || warnings.size
@@ -164,11 +166,12 @@ function summarize(
           .join(" · ")
       : "";
   return {
-    note: data.note,
+    note: projectWarning(data.note),
     summary,
     files: [...files.values()],
     commands,
     warnings: [...warnings],
+    details,
   };
 }
 

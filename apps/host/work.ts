@@ -48,7 +48,7 @@ import { recordReview, restoreReviews } from "./run-review.js";
 import { codingPolicy, type CodingTrial } from "./coding-policy.js";
 import { systemPrompt } from "./system-prompt.js";
 import { GitCheck } from "./git-status.js";
-import { projectContext, type ProjectContext } from "./project-context.js";
+import { projectContext, projectWarning, type ProjectContext } from "./project-context.js";
 function resources(
   skills: ReturnType<typeof discover>,
   context: ProjectContext,
@@ -499,7 +499,7 @@ export class Work {
         : []);
     return {
       ...this.history().find((e) => e.id === id)!,
-      projectNote: run?.projectNote,
+      projectNote: projectWarning(run?.projectNote),
       unavailable: (() => {
         try {
           verify(item);

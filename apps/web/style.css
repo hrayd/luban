@@ -994,10 +994,6 @@ aside > .windowTools {
   padding: 0;
   color: var(--muted);
 }
-.desktopTip p {
-  color: var(--muted);
-  font-size: 12px;
-}
 [data-frame] .preferences::before {
   content: "";
   position: fixed;
@@ -1236,12 +1232,6 @@ section:has(.webTip) header:not(:empty) {
 }
 .decision {
   font-weight: 600;
-}
-.scopeNote {
-  padding: 8px 10px;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: normal;
 }
 .recentAction {
   width: 28px;

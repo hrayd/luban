@@ -421,11 +421,6 @@ export function CommandInput({
         ref={list}
         onMouseDown={(e) => e.preventDefault()}
       >
-        {kind === "permissions" && (
-          <p className="scopeNote">
-            读取的项目内容可能发送给当前模型。只读仍允许搜索，敏感文件请移出项目。
-          </p>
-        )}
         {kind === "@" && (
           <div className="referenceHead">
             {refs.prefix && (

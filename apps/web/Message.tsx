@@ -49,6 +49,7 @@ export function Message(props: Props) {
               <small>{review.warnings.join(" · ")}</small>
             )}
           </summary>
+          {review.details?.map((text) => <small key={text}>{text}</small>)}
           {review.files.map((f) => (
             <div key={f.path}>
               <bdi>{f.path}</bdi>
@@ -71,7 +72,6 @@ export function Message(props: Props) {
               )}
             </div>
           ))}
-          {review.commands.length > 0 && <small>命令 · 启动于项目根目录</small>}
           {review.commands.map((c, i) => (
             <div key={i}>
               <code>{c.command}</code>

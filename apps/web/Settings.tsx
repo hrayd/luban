@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "./client.js";
 import { Icon } from "./Icon.js";
 import "./settings.css";
+import Markdown from "react-markdown";
+import recoveryHelp from "../../docs/升级与数据恢复.md?raw";
 import type {
   State,
   Connection,
@@ -131,10 +133,7 @@ export function Settings({
                 </button>
               </div>
               <p className="prefNote">
-                模型可读取项目中的文件，读取的内容可能发送给当前模型。只读模式仍允许读取和搜索。请用独立文件夹存放需要处理的材料。
-              </p>
-              <p className="prefNote">
-                不在项目中工作时，新对话共用此位置下的「默认项目」文件夹。更改位置不会移动已有文件。
+                更改位置不会移动已有文件。
               </p>
             </>
           )}
@@ -143,7 +142,6 @@ export function Settings({
               <div className="prefRow">
                 <div>
                   <h3>用户技能</h3>
-                  <p>返回工作台时重新加载技能。</p>
                 </div>
                 <button disabled={locked} onClick={() => act("skills")}>
                   <Icon name="folder" />
@@ -941,23 +939,13 @@ function Diagnostics() {
         </div>
       </div>
       <details className="retention">
-        <summary>升级、卸载与数据保留</summary>
+        <summary>升级、卸载与数据恢复帮助</summary>
         <p>
-          升级前停止任务并退出应用，备份应用数据后再覆盖安装。卸载后保留项目和默认工作区中的文件。
-        </p>
-        <p>
-          应用数据位于{" "}
           {data.系统.startsWith("win32")
             ? "%APPDATA%\\luban"
             : "~/Library/Application Support/luban"}
-          。目录配置和会话索引分别存放在 folders.json 和 history.json，会话在
-          sessions，用户技能在 skills，加密连接在 connection.bin 或旧版
-          deepseek.bin。
         </p>
-        <p>
-          恢复时请先退出应用，保留原件，再将对应的有效 .bak
-          副本复制回原文件名。新版格式请用兼容版本打开。如需彻底清理，请先另存所需资料并核对工作区位置，再手动移除上述应用数据及备份。
-        </p>
+        <Markdown>{recoveryHelp}</Markdown>
       </details>
     </>
   );

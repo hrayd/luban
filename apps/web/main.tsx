@@ -170,7 +170,7 @@ function Desk() {
       <button
         className="openWeb"
         aria-label="在浏览器中打开 Luban"
-        title="在浏览器中打开 Luban，关闭桌面窗口后仍可继续工作"
+        title="在浏览器中打开 Luban"
         disabled={offline}
         onClick={() => {
           dismissTip();
@@ -409,7 +409,6 @@ function Desk() {
             <button aria-label="关闭浏览器提示" onClick={dismissTip}>
               <Icon name="close" />
             </button>
-            <p>关闭桌面窗口后也能继续工作</p>
           </div>
         )}
         <h1>Luban{!desktop && !collapsed && tools}</h1>
@@ -473,7 +472,7 @@ function Desk() {
               <p>
                 {sessionStorage.desktopDrafts &&
                   "请先保存桌面端未发送的文字和图片。"}
-                可以关闭桌面窗口，继续在浏览器中工作。请保持 Luban 在后台运行。
+                可以关闭桌面窗口，请勿退出 Luban。
               </p>
             </div>
             <button disabled={busy} onClick={() => act("dismiss-web-tip")}>
@@ -640,7 +639,7 @@ function Desk() {
               {selected?.group &&
               selected.group ===
                 info.choices.find((m) => m.id === v.connectionId)?.group
-                ? "发送后将使用新模型继续当前对话。"
+                ? null
                 : `发送会将历史、摘要和工具结果带入新服务（${selected?.host}）。`}
               <button
                 onClick={() => target((old) => ({ ...old, [draftKey]: "" }))}
@@ -651,7 +650,7 @@ function Desk() {
             </p>
           )}
           {selected?.tools === false && (
-            <p>当前模型仅支持文本回答，无法调用工具或写入文件。</p>
+            <p>仅支持文本对话</p>
           )}
           {v?.running && !v.compacting && !p && !v.stopping && draft.trim() && (
             <div className="supplements" aria-label="选择补充时机">
@@ -677,21 +676,13 @@ function Desk() {
               ))}
             </div>
           )}
-          {v?.projectNote ? <p className="materialNote">{v.projectNote}</p> :
-            !v?.running && !v?.unavailable && state.projects.some(f=>f.cwd===cwd && f.trusted) && (
-              <p className="materialNote">{mode.permission==="none" || selected?.tools===false ?
-                "不读取新约定，历史可能包含旧约定。" :
-                "根目录 AGENTS.md 会发送给当前模型，旧约定可能保留在历史中。"}</p>
-            )}
+          {v?.projectNote && <p className="materialNote">{v.projectNote}</p>}
           {copying === draftKey && <p role="status">正在复制材料…</p>}
           {!!imports[draftKey]?.length && (
             <p className="materialNote" role="status">
               已复制至 {projectName(cwd, state.projects)} ·{" "}
-              {imports[draftKey].join("、")}（删除文字会保留文件）
+              {imports[draftKey].join("、")}
             </p>
-          )}
-          {/@"[^"]+"/.test(draft) && (
-            <p className="materialNote">项目路径引用 · 不会另存副本</p>
           )}
           <Workspace
             cwd={cwd}

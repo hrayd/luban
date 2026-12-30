@@ -102,6 +102,7 @@ test("Web entry keeps project and drafts safe after closing desktop", async ({ p
     await app.evaluate((_, p) => (global.pick = p), project);
     await desk.locator("aside").getByText("打开项目").click();
     await expect(desk.locator("button.workspace")).toHaveAttribute("title", project);
+    await expect(desk.locator("footer .materialNote")).toHaveCount(0);
     await (await app.browserWindow(desk)).evaluate(win => win.setContentSize(720, 550));
     await desk.getByText("深色主题", { exact: true }).click();
     await expect(desk.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -1251,6 +1252,11 @@ test("diagnostics preview matches local export in desktop and browser without se
         await page.evaluate(() => sessionStorage.token),
       ])
         expect(preview).not.toContain(s);
+      const help = page.locator(".retention");
+      await expect(help.locator("p").first()).toBeHidden();
+      await help.locator("summary").click();
+      await expect(help.getByText(/folders.json/)).toBeVisible();
+      await help.locator("summary").click();
       const button = page.getByRole("button", { name: "导出诊断" });
       if (page === desktop) {
         const failed=app.evaluate(({session},badPath)=>new Promise<string>(resolve=>{
@@ -1316,6 +1322,8 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(list).toContainText("退出 Plan");
     await input.pressSequentially("权限");
     await input.press("Enter");
+    await expect(list).toContainText("读取和搜索");
+    await expect(list.locator("p")).toHaveCount(0);
     await input.press("ArrowDown");
     await input.press("Space");
     await expect(desk.locator(".modeTags")).toContainText("只读");
@@ -1392,7 +1400,8 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(list).toContainText("制度.pdf");
     await input.press("Enter");
     await expect(input).toHaveValue('核对@"制度.pdf" ');
-    await expect(desk.getByText(/项目路径引用/)).toBeVisible();
+    await expect(desk.locator("footer .materialNote")).toHaveText([/已复制至.*会议 记录.md/]);
+    await expect(desk.locator("footer")).not.toContainText("项目路径引用");
     await page.route("**/api/state*", async (route) => {
       const s = await (await route.fetch()).json();
       const entry = { id: "sample", title: "过去的会议", cwd: join(s.parent, "默认项目") };
@@ -1811,7 +1820,8 @@ test("coding review from CLI to desktop and web", async ({
     await desk.keyboard.press("Escape");
     await app.evaluate((_, p) => (global.pick = p), project);
     await desk.locator("aside").getByText("打开项目").click();
-    await expect(desk.locator("footer")).toContainText("AGENTS.md");
+    await expect(desk.locator("button.workspace")).toHaveAttribute("title", project);
+    await expect(desk.locator("footer .materialNote")).toHaveCount(0);
     const cli = async (...args: string[]) =>
       (
         await exec(process.execPath, ["dist/cli/main.cjs", ...args], {
@@ -1829,8 +1839,12 @@ test("coding review from CLI to desktop and web", async ({
     await web.goto(await openFromButton(app, desk));
     for (const page of [desk, web]) {
       const card = page.locator(".runReview");
-      await expect(card).toContainText("已有修改");
+      await expect(page.locator(".projectNote, footer .materialNote")).toHaveCount(0);
+      await expect(card.locator("summary")).toContainText("含原有修改");
+      await expect(card.locator("summary")).not.toContainText("Git 状态未变");
       await card.locator("summary").click();
+      await expect(card).toContainText("已有修改");
+      await expect(card.getByText(/Git 状态未变/)).toBeVisible();
       await expect(card).toContainText("generated.txt");
       await expect(card).toContainText("来源未确认");
       await expect(card).toContainText("退出码 1");
@@ -1855,6 +1869,7 @@ test("coding review from CLI to desktop and web", async ({
       .locator(".runReview")
       .screenshot({ path: info.outputPath("review.png") });
     const shown = await cli("show", id);
+    expect(shown).not.toContain("项目约定");
     expect(shown).toContain("本轮核对");
     expect(shown).toContain("generated.txt");
     expect(shown).toMatch(/退出码 1[\s\S]*退出码 0/);
