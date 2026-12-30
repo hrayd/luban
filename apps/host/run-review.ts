@@ -9,6 +9,8 @@ const kind = "luban.run-review.v1";
 type Branch = ReturnType<SessionManager["getBranch"]>;
 type Receipt = {
   start: string | null;
+  elapsedMs?: number;
+  timingOnly?: boolean;
   note?: string;
   snapshot?: Snapshot;
   partial?: boolean;
@@ -42,8 +44,17 @@ export function recordReview(
             (shell(c.name) || c.name === "edit" || c.name === "write"),
         ),
     )
-  )
+  ) {
+    // Read-only work needs timing, without attaching a Git snapshot or a review card.
+    if (receipt.elapsedMs !== undefined)
+      manager.appendCustomEntry(kind, {
+        timingOnly: true,
+        start: receipt.start,
+        elapsedMs: receipt.elapsedMs,
+        partial: receipt.partial,
+      });
     return;
+  }
   // Providers can reuse call IDs across model turns. Keep only unmatched preflight exceptions.
   const skipped: NonNullable<Receipt["skipped"]> = [];
   let index = 0;
@@ -144,8 +155,7 @@ function summarize(
   }
   if (commands.some((c) => !/^退出码 0(?: |$)/.test(c.result)))
     warnings.add("有命令需核对");
-  if (commands.length && !snapshot)
-    warnings.add("Git 状态不可用");
+  if (commands.length && !snapshot) warnings.add("Git 状态不可用");
   const details: string[] = [];
   if (snapshot && commands.length)
     details.push("Git 状态未变的文件可能也有修改");
@@ -195,7 +205,23 @@ export function restoreReviews(branch: Branch, lines: Map<string, Line>) {
       const entries = branch.slice(start, i);
       const last = entries.findLast((entry) => lines.has(entry.id));
       if (!last) continue;
-      lines.get(last.id)!.review = summarize(entries, lines, data);
+      const requests = entries.filter(
+        (e) => e.type === "message" && e.message.role === "user",
+      );
+      // A queued follow-up has its own boundary. Never assign the whole run to it.
+      if (requests.length === 1) {
+        const request = lines.get(requests[0].id);
+        if (request && data.partial) request.completed = false;
+        if (
+          request?.completed &&
+          typeof data.elapsedMs === "number" &&
+          Number.isFinite(data.elapsedMs) &&
+          data.elapsedMs >= 0
+        )
+          request.elapsedMs = data.elapsedMs;
+      }
+      if (!data.timingOnly)
+        lines.get(last.id)!.review = summarize(entries, lines, data);
     } catch {
       /* Unknown or invalid supplementary data never hides the conversation. */
     } finally {

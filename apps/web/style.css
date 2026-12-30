@@ -601,12 +601,33 @@ aside > button svg,
 .contextMeter:is(:hover, :focus-within) [role="tooltip"] {
   display: block;
 }
+.process > summary {
+  width: fit-content;
+  padding-left: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+:is(article, .review) summary {
+  color: light-dark(#909094, #aaa);
+}
+:is(article, .review) summary:hover {
+  color: var(--ink);
+  background: transparent;
+}
+.process > div {
+  margin: 4px 0 10px 5px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.process > summary,
 .tool summary {
   list-style: none;
 }
+.process > summary:after,
 .tool summary:after {
   content: "　›";
 }
+.process[open] > summary:after,
 .tool[open] summary:after {
   content: "　⌄";
 }
@@ -1267,9 +1288,6 @@ section:has(.webTip) header:not(:empty) {
 .review {
   max-height: 36dvh;
 }
-.review summary {
-  color: inherit;
-}
 .decisions {
   display: flex;
   gap: 20px;
@@ -1424,9 +1442,10 @@ aside small {
   padding: 10px 14px;
 }
 .runReview summary {
-  cursor: pointer;
-  color: var(--ink);
   font-weight: 550;
+}
+.runReview summary small {
+  color: inherit;
 }
 .runReview small {
   display: block;

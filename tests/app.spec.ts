@@ -583,7 +583,12 @@ test("busy project draft survives while another window awaits review", async ({ 
       await web.context().setOffline(false);
     }
     await expect(web.getByText("允许一次")).toHaveCount(0);
-    await expect(web.getByText("已拒绝，未执行", { exact: true })).toBeVisible();
+    const denied = web.getByText("已拒绝，未执行", { exact: true });
+    await expect(web.getByText("已保留原件")).toBeVisible();
+    await expect(web.locator(".process").filter({has: denied})).toHaveCount(1);
+    await expect(denied).toBeHidden();
+    await web.locator(".process").filter({has: denied}).locator(":scope > summary").click();
+    await expect(denied).toBeVisible();
     await expect(web.locator("textarea")).toHaveValue(/确认时保留/);
     await web.locator(".recent").first().getByTitle("新建会话").click();
     await expect(web.locator("textarea")).toHaveValue("保留这一项");
@@ -1650,7 +1655,13 @@ test("round two stable target, request recovery and visible differences", async 
         startedAt: Date.now() - 5000,
         messages: [
           { role: "你", text: "整理", outcome: "认证失败" },
-          { role: "你", text: "修改" },
+          { role: "工具结果", tool: "read", text: "前一轮", input: "先前记录" },
+          { role: "你", text: "修改", completed: !running, elapsedMs: 96000 },
+          { role: "Luban", text: "正在核对原文", commentary: true },
+          { role: "工具结果", tool: "grep", text: "匹配", input: "关键字" },
+          { role: "工具未执行", tool: "grep", text: "文件不存在或链接不可用", input: "src" },
+          { role: "工具结果", tool: "read", text: "原文", input: "纪要.md" },
+          { role: "Luban", text: "未标记的正文" },
           {
             role: "工具结果",
             tool: "edit",
@@ -1678,6 +1689,21 @@ test("round two stable target, request recovery and visible differences", async 
       running = false;
       await page.reload();
       await expect(model).toBeEnabled();
+      const process = page.locator(".process");
+      await expect(process).toHaveCount(1);
+      await expect(page.getByText(/已读取.*先前记录/)).toBeVisible();
+      await expect(process.locator(":scope > summary")).toHaveText("用时 1 分钟 36 秒");
+      await expect(page.getByText("未标记的正文")).toBeVisible();
+      await expect(page.getByText("核对完成")).toBeVisible();
+      await expect(page.getByText("正在核对原文")).toBeHidden();
+      await process.locator(":scope > summary").click();
+      await expect(page.getByText("正在核对原文")).toBeVisible();
+      await expect(process.locator(".tool summary")).toHaveText([
+        /已搜索.*关键字/, /工具未执行.*grep.*src/, /已读取.*纪要.md/, /已编辑.*纪要.md/,
+      ]);
+      await process.getByText(/工具未执行.*grep/).click();
+      await expect(process.getByText("文件不存在或链接不可用")).toBeVisible();
+      await process.locator(":scope > summary").click();
       const box = (await model.boundingBox())!;
       await page.getByText("查看差异").click();
       await expect(page.locator(".removed")).toBeInViewport({ ratio: 1 });
@@ -1689,6 +1715,8 @@ test("round two stable target, request recovery and visible differences", async 
       running = true;
       await page.reload();
       await expect(model).toBeDisabled();
+      await expect(process).toHaveCount(0);
+      await expect(page.getByText("正在核对原文")).toBeVisible();
       await editor.fill("不能误发");
       await expect(page.locator(".supplements")).toBeVisible();
       await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
@@ -1999,6 +2027,11 @@ test("coding review from CLI to desktop and web", async ({
       await expect(card).toContainText("退出码 0");
       await card.getByText("差异 1").click();
       await expect(page.locator(".added")).toContainText("exit(0)");
+      await expect(page.locator(".process")).toHaveCount(1);
+      await expect(page.locator(".process .tool")).toHaveCount(3);
+      await expect(page.locator(".process .tool summary").first()).toBeHidden();
+      await card.getByText("查看输出").last().click();
+      await expect(page.locator(".process[open] .tool[open] pre")).toBeVisible();
       await card.getByText("查看输出").first().click();
       await expect(
         page.locator("details.tool[open] pre").first(),
@@ -2016,6 +2049,13 @@ test("coding review from CLI to desktop and web", async ({
     await web
       .locator(".runReview")
       .screenshot({ path: info.outputPath("review.png") });
+    const timing = web.locator(".process > summary");
+    const label = await timing.innerText();
+    expect(label).toMatch(/^用时/);
+    await web.reload();
+    await expect(timing).toHaveText(label);
+    await expect(web.locator(".process[open]")).toHaveCount(0);
+    await expect(web.getByText("测试复验完成")).toBeVisible();
     const shown = await cli("show", id);
     expect(shown).not.toContain("项目约定");
     expect(shown).toContain("本轮核对");

@@ -2,6 +2,7 @@ import { test, expect, vi, afterEach } from "vitest";
 import {
   mkdtempSync,
   readFileSync,
+  readdirSync,
   existsSync,
   mkdirSync,
   writeFileSync,
@@ -405,6 +406,67 @@ test("a read is visible even if the final response denies handling the file", as
     "材料内",
   );
 });
+test("process timing survives reopen and Pi phases stay separate from unmarked text", async () => {
+  const root = mkdtempSync(join(tmpdir(), "luban-process-"));
+  const open = () => new Work(root, join(root, "work"), () => {});
+  const work = open();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(answer("", { path: "." }, "ls"))
+      .mockResolvedValueOnce(answer("结果")),
+  );
+  const id = work.start("列出文件", "fake");
+  await vi.waitFor(() => expect(work.view(id).running).toBe(false));
+  const dir = join(root, "sessions");
+  const file = join(dir, readdirSync(dir)[0]);
+  const rows = readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((row) => JSON.parse(row));
+  const save = () =>
+    writeFileSync(
+      file,
+      rows.map((row) => JSON.stringify(row)).join("\n") + "\n",
+    );
+  const receipt = rows.pop();
+  expect(receipt.customType).toBe("luban.run-review.v1");
+  expect(receipt.data.elapsedMs).toEqual(expect.any(Number));
+  const messages = open().view(id).messages;
+  expect(messages[0]).toMatchObject({
+    completed: true,
+    elapsedMs: receipt.data.elapsedMs,
+  });
+  expect(messages.at(-1)?.review).toBeUndefined();
+  const last = rows.at(-1).message;
+  const signature = (phase: string) =>
+    JSON.stringify({ v: 1, id: "msg", phase });
+  last.content = [
+    { type: "thinking", thinking: "不可见" },
+    { type: "text", text: "进度", textSignature: signature("commentary") },
+    { type: "text", text: "保留", textSignature: "{bad" },
+    { type: "text", text: "答复", textSignature: signature("final_answer") },
+  ];
+  last.timestamp =
+    rows.find((r) => r.message?.role === "user").message.timestamp + 92000;
+  last.durationMs = 4000;
+  save();
+  const history = open().view(id).messages;
+  expect(history[0]).toMatchObject({ completed: true, elapsedMs: 96000 });
+  expect(history.slice(-2)).toEqual([
+    { role: "Luban", text: "进度", commentary: true },
+    { role: "Luban", text: "保留答复" },
+  ]);
+  last.stopReason = "length";
+  save();
+  expect(open().view(id).messages[0].completed).toBe(false);
+  last.stopReason = "stop";
+  last.content = last.content.slice(0, 2);
+  save();
+  expect(open().view(id).messages[0].completed).toBe(false);
+});
+
 test("approval is one-shot and a command failure survives reopen", async () => {
   const root = mkdtempSync(join(tmpdir(), "r2-approved-"));
   const work = new Work(root, join(root, "work"), () => {});

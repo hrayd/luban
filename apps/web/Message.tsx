@@ -30,18 +30,92 @@ function jump(id: string, diff = false) {
     target instanceof HTMLDetailsElement
       ? target
       : target.querySelector("details");
+  const process = target.closest<HTMLDetailsElement>("details.process");
+  if (process) process.open = true;
   if (details) details.open = true;
   details?.querySelector("summary")?.focus({ preventScroll: true });
   target.scrollIntoView({ block: "center" });
 }
 
-export function Message(props: Props) {
-  const review = props.line.review;
+function elapsed(ms?: number) {
+  if (ms === undefined) return "执行过程";
+  const seconds = Math.floor(ms / 1000);
+  if (!seconds) return "用时不足 1 秒";
+  const minutes = Math.floor(seconds / 60);
+  return minutes
+    ? `用时 ${minutes} 分钟 ${seconds % 60} 秒`
+    : `用时 ${seconds} 秒`;
+}
+
+export function Messages({
+  lines,
+  open,
+  blocked,
+  restore,
+}: {
+  lines: Line[];
+  open: Props["open"];
+  blocked: boolean;
+  restore?: (line: Line) => void;
+}) {
+  const rows: React.ReactNode[] = [];
+  let request: Line | undefined;
+  let steps: React.ReactNode[] = [];
+  let position = 0;
+  function flush() {
+    if (!steps.length) return;
+    rows.splice(
+      position,
+      0,
+      <details className="process" key={"process-" + position}>
+        <summary>{elapsed(request?.elapsedMs)}</summary>
+        <div>{steps}</div>
+      </details>,
+    );
+    steps = [];
+  }
+  for (const [i, line] of lines.entries()) {
+    if (line.role === "你") {
+      flush();
+      request = line;
+      position = rows.length + 1;
+    }
+    const fold = request?.completed && (line.tool || line.commentary);
+    const content = line.tool ? (
+      <ToolDetails key={i} line={line} />
+    ) : (
+      <Content
+        key={i}
+        line={line}
+        open={open}
+        blocked={blocked}
+        restore={restore && (() => restore(line))}
+      />
+    );
+    if (fold) steps.push(content);
+    else rows.push(content);
+    if (line.tool && (line.file || line.diff))
+      rows.push(<Content key={"file-" + i} line={line} open={open} />);
+    if (line.review)
+      rows.push(
+        <Review key={"review-" + i} review={line.review} open={open} />,
+      );
+  }
+  flush();
+  return <>{rows}</>;
+}
+
+function Review({
+  review,
+  open,
+}: {
+  review: NonNullable<Line["review"]>;
+  open: Props["open"];
+}) {
   return (
     <>
-      <Content {...props} />
-      {review?.note && <div className="projectNote">{review.note}</div>}
-      {review?.summary && (
+      {review.note && <div className="projectNote">{review.note}</div>}
+      {review.summary && (
         <details className="runReview">
           <summary>
             {review.summary}
@@ -49,7 +123,9 @@ export function Message(props: Props) {
               <small>{review.warnings.join(" · ")}</small>
             )}
           </summary>
-          {review.details?.map((text) => <small key={text}>{text}</small>)}
+          {review.details?.map((text) => (
+            <small key={text}>{text}</small>
+          ))}
           {review.files.map((f) => (
             <div key={f.path}>
               <bdi>{f.path}</bdi>
@@ -68,7 +144,7 @@ export function Message(props: Props) {
                 </button>
               ))}
               {!f.deleted && (
-                <button onClick={() => props.open(f.path)}>定位文件</button>
+                <button onClick={() => open(f.path)}>定位文件</button>
               )}
             </div>
           ))}
@@ -86,33 +162,38 @@ export function Message(props: Props) {
     </>
   );
 }
+function ToolDetails({ line: m }: { line: Line }) {
+  if (!m.tool) return null;
+  return (
+    <>
+      {m.decision && (
+        <div className="decision" role="status">
+          {m.decision}
+        </div>
+      )}
+      <details className="tool" id={m.anchor && "tool-" + m.anchor}>
+        <summary>
+          {m.role === "工具结果"
+            ? (labels[m.tool] ?? m.tool)
+            : m.role + " · " + m.tool}
+          {(m.file || m.input) && (
+            <>
+              {" · "}
+              <span>{m.file || m.input}</span>
+            </>
+          )}
+          {m.exit !== undefined ? " · 退出码 " + m.exit : ""}
+          {m.truncated ? " · 输出已截断" : ""}
+        </summary>
+        <pre>{m.text}</pre>
+      </details>
+    </>
+  );
+}
 function Content({ line: m, open, restore, blocked }: Props) {
   if (m.tool)
     return (
       <>
-        {m.decision && (
-          <div className="decision" role="status">
-            {m.decision}
-          </div>
-        )}
-        <details className="tool" id={m.anchor && "tool-" + m.anchor}>
-          <summary>
-            {m.file
-              ? "操作详情"
-              : m.role === "工具结果"
-                ? (labels[m.tool] ?? m.tool)
-                : m.role + " · " + m.tool}
-            {!m.file && m.input && (
-              <>
-                {" · "}
-                <span>{m.input}</span>
-              </>
-            )}
-            {m.exit !== undefined ? " · 退出码 " + m.exit : ""}
-            {m.truncated ? " · 输出已截断" : ""}
-          </summary>
-          <pre>{m.text}</pre>
-        </details>
         {m.file && (
           <div className="result">
             <span>

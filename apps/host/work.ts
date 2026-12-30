@@ -48,7 +48,11 @@ import { recordReview, restoreReviews } from "./run-review.js";
 import { codingPolicy, type CodingTrial } from "./coding-policy.js";
 import { systemPrompt } from "./system-prompt.js";
 import { GitCheck } from "./git-status.js";
-import { projectContext, projectWarning, type ProjectContext } from "./project-context.js";
+import {
+  projectContext,
+  projectWarning,
+  type ProjectContext,
+} from "./project-context.js";
 function resources(
   skills: ReturnType<typeof discover>,
   context: ProjectContext,
@@ -77,21 +81,39 @@ type RecordInfo = Entry & {
   file: string;
 };
 import { skillLabel } from "./skills.js";
+function commentary(signature?: string) {
+  if (typeof signature !== "string" || !signature.startsWith("{")) return false;
+  try {
+    const value = JSON.parse(signature);
+    return (
+      value.v === 1 &&
+      typeof value.id === "string" &&
+      value.phase === "commentary"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function project(
   messages: AgentSession["messages"],
   cwd: string,
   data: string,
-  history?: { ids: string[]; lines: Map<string, Line> },
+  history?: {
+    entries: { id: string; timestamp: string }[];
+    lines: Map<string, Line>;
+  },
 ): Line[] {
   const lines: Line[] = [];
   let request: Line | undefined;
+  let requestedAt = 0;
   const calls = new Map<
     string,
     { path?: string; output?: string; command?: string; pattern?: string }
   >();
   function push(line: Line, index: number) {
     if (history) {
-      const id = history.ids[index];
+      const id = history.entries[index].id;
       history.lines.set(id, line);
       if (line.tool) line.anchor = id;
     }
@@ -104,18 +126,25 @@ function project(
       for (const c of m.content)
         if (c.type === "toolCall") calls.set(c.id, c.arguments);
     const text =
-      typeof m.content === "string"
-        ? m.content
-        : m.content
-            .map((c) =>
-              c.type === "text" ? c.text : c.type === "image" ? " [图片]" : "",
-            )
-            .join("");
+      m.role === "assistant"
+        ? ""
+        : typeof m.content === "string"
+          ? m.content
+          : m.content
+              .map((c) =>
+                c.type === "text"
+                  ? c.text
+                  : c.type === "image"
+                    ? " [图片]"
+                    : "",
+              )
+              .join("");
     if (m.role !== "toolResult") {
       if (m.role === "user") {
         const image =
           Array.isArray(m.content) && m.content.some((c) => c.type === "image");
         request = { role: "你", text, ...(image ? { image: true } : {}) };
+        requestedAt = m.timestamp;
         push(request, index);
       } else {
         if (request) {
@@ -130,7 +159,37 @@ function project(
           if (outcome) request.outcome = outcome;
           else delete request.outcome;
         }
-        if (text) push({ role: "Luban", text }, index);
+        // A single Responses message can contain blocks from different phases.
+        let line: Line | undefined;
+        for (const block of m.content) {
+          if (block.type !== "text" || !block.text) continue;
+          const progress = commentary(block.textSignature);
+          if (line && !!line.commentary === progress) line.text += block.text;
+          else {
+            line = {
+              role: "Luban",
+              text: block.text,
+              ...(progress ? { commentary: true } : {}),
+            };
+            push(line, index);
+          }
+        }
+        if (history && request) {
+          request.completed =
+            m.stopReason === "stop" && !!line?.text.trim() && !line.commentary;
+          const end =
+            m.durationMs === undefined
+              ? Date.parse(history.entries[index].timestamp)
+              : m.timestamp + m.durationMs;
+          const elapsed = end - requestedAt;
+          if (
+            request.completed &&
+            requestedAt > 0 &&
+            Number.isFinite(elapsed) &&
+            elapsed >= 0
+          )
+            request.elapsedMs = elapsed;
+        }
       }
       continue;
     }
@@ -205,7 +264,7 @@ function transcript(manager: SessionManager, cwd: string, data: string) {
     entries.map((e) => e.message),
     cwd,
     data,
-    { ids: entries.map((e) => e.id), lines },
+    { entries, lines },
   );
   restoreReviews(branch, lines);
   return result;
@@ -685,6 +744,7 @@ export class Work {
     thinking?: ThinkingLevel,
   ) {
     const start = manager.getLeafId();
+    let hasProgress = false;
     let runtime: ModelRuntime | undefined;
     try {
       runtime = await ModelRuntime.create({
@@ -773,6 +833,9 @@ export class Work {
           (start ? piDefault(model) : undefined),
       });
       run.session = session;
+      // Keep the persisted transcript (including review anchors) intact while streaming.
+      const current: AgentSession["messages"] = [];
+      const previous = run.compact ? run.messages : run.messages.slice(0, -1);
       let settled = false;
       session.subscribe((event) => {
         if (event.type === "tool_execution_start") run.usedTool = true;
@@ -800,7 +863,12 @@ export class Work {
               : event.type === "message_end"
                 ? "等待模型响应"
                 : "正在生成回复";
-          run.messages = project(session.messages, item.cwd, this.data);
+          if (event.type === "message_end") current.push(event.message);
+          const projected = project(current, item.cwd, this.data);
+          hasProgress ||= projected.some(
+            (line) => line.commentary || line.tool,
+          );
+          run.messages = [...previous, ...projected];
           if (event.type === "message_update")
             run.messages.push(...project([event.message], item.cwd, this.data));
           this.notify();
@@ -867,6 +935,7 @@ export class Work {
             manager,
             {
               start,
+              elapsedMs: hasProgress ? Date.now() - run.startedAt : undefined,
               note: run.projectNote,
               snapshot,
               partial:

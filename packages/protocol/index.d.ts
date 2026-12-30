@@ -23,6 +23,9 @@ export type RunReview = {
   commands: { command: string; result: string; anchor?: string }[];
 };
 export type Line = {
+  commentary?: boolean;
+  completed?: boolean;
+  elapsedMs?: number;
   anchor?: string;
   review?: RunReview;
   decision?: string;

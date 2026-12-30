@@ -17,7 +17,7 @@ import { SessionList } from "./SessionList.js";
 import { SessionOptions } from "./SessionOptions.js";
 import { ContextMeter } from "./ContextMeter.js";
 import { Icon } from "./Icon.js";
-import { Message } from "./Message.js";
+import { Messages } from "./Message.js";
 import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -283,7 +283,7 @@ function Desk() {
       (state?.view?.running ||
         !end.current
           ?.closest("article")
-          ?.querySelector(".changes[open], .runReview[open]"))
+          ?.querySelector(".changes[open], .runReview[open], .process[open]"))
     )
       end.current?.scrollIntoView({ block: "nearest" });
   }, [state?.view?.messages, settings]);
@@ -568,8 +568,7 @@ function Desk() {
             <div>
               <b>已连接本机 Luban</b>
               <p>
-                {tab.desktopDrafts &&
-                  "请先保存桌面端未发送的文字和图片。"}
+                {tab.desktopDrafts && "请先保存桌面端未发送的文字和图片。"}
                 可以关闭桌面窗口，请勿退出 Luban。
               </p>
             </div>
@@ -653,27 +652,23 @@ function Desk() {
               </h2>
             </div>
           ) : (
-            v.messages.map((m, i) => (
-              <Message
-                line={m}
-                blocked={!!draft || !!picture}
-                restore={
-                  !v.running
-                    ? () => {
-                        type(
-                          m.image ? m.text.replace(/ \[图片\]$/, "") : m.text,
-                        );
-                        set({
-                          error:
-                            "原请求已恢复，请核对材料和发送目标。未发送的编辑仅保留在本页。",
-                        });
-                      }
-                    : undefined
-                }
-                key={i}
-                open={(path) => act("open", { path })}
-              />
-            ))
+            <Messages
+              key={v.id}
+              lines={v.messages}
+              blocked={!!draft || !!picture}
+              open={(path) => act("open", { path })}
+              restore={
+                !v.running
+                  ? (m) => {
+                      type(m.image ? m.text.replace(/ \[图片\]$/, "") : m.text);
+                      set({
+                        error:
+                          "原请求已恢复，请核对材料和发送目标。未发送的编辑仅保留在本页。",
+                      });
+                    }
+                  : undefined
+              }
+            />
           )}
           {v?.interrupted && (
             <strong>

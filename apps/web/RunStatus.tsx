@@ -7,18 +7,7 @@ export function RunStatus({ view: v }: { view: View }) {
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [v.running]);
-  if (v.pending) return null;
-  const last = v.messages.findLast((m) => m.role === "你");
-  if (!v.running) {
-    if (
-      v.error ||
-      v.interrupted ||
-      last?.outcome ||
-      v.messages.at(-1)?.role !== "Luban"
-    )
-      return null;
-    return <div className="runStatus">本轮已结束</div>;
-  }
+  if (v.pending || !v.running) return null;
   const activity = v.stopping
     ? "正在停止"
     : v.compacting
