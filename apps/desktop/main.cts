@@ -17,6 +17,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { WebTarget } from "../../packages/protocol/index.js";
 
+const icons = path.join(__dirname, "../web/icons");
 const devWeb = !app.isPackaged && app.commandLine.hasSwitch("luban-dev-web");
 // Both entry points use Electron's default profile and single-instance lock.
 if (devWeb && process.platform === "darwin") app.setActivationPolicy("accessory");
@@ -91,6 +92,7 @@ function show(url: string) {
       trafficLightPosition: { x: 16, y: 15 },
     }),
     ...(process.platform === "win32" && {
+      icon: path.join(icons, "app.png"),
       titleBarStyle: "hidden",
       titleBarOverlay: { height: 44 },
     }),
@@ -375,16 +377,13 @@ else {
       { label: "退出 Luban", click: () => app.quit() },
     ]);
     if (!hiddenTest) {
-      const pixels = Buffer.alloc(16 * 16 * 4);
-      for (let y = 2; y < 14; y++)
-        for (let x = 3; x < 13; x++)
-          if (x < 6 || y > 10)
-            pixels.writeUInt32LE(0xff227c68, (y * 16 + x) * 4);
-      const icon = nativeImage.createFromBitmap(pixels, {
-        width: 16,
-        height: 16,
-      });
-      if (process.platform === "darwin") icon.setTemplateImage(true);
+      const mac = process.platform === "darwin";
+      if (mac && !app.isPackaged && !devWeb)
+        app.dock?.setIcon(path.join(icons, "app.png"));
+      const icon = nativeImage.createFromPath(
+        path.join(icons, mac ? "trayTemplate.png" : "favicon.png"),
+      );
+      if (mac) icon.setTemplateImage(true);
       tray = new Tray(icon);
       tray.setToolTip("Luban");
       tray.setContextMenu(menu);

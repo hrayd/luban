@@ -38,12 +38,14 @@
       "!node_modules/pdfjs-dist/wasm/quickjs*"
     ],
     "mac": {
+      "icon": "build/icon.icns",
       "target": [{ "target": "dmg", "arch": ["arm64"] }],
       "identity": "-",
       "notarize": false,
       "category": "public.app-category.productivity"
     },
     "win": {
+      "icon": "build/icon.ico",
       "target": "nsis",
       "signExecutable": false
     },

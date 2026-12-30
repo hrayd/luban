@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>鲁班 Luban</title>
+<rect width="512" height="512" rx="112" fill="#FFF8EE"/>
+<g fill="#D93622" transform="translate(8 -16)">
+<path d="M130 82H247Q267 82 267 102V303.4L187.4 287.1Q179 285.4 179 294V398Q179 406.6 187.4 404.9L267 388.6V428H130Q110 428 110 408V102Q110 82 130 82Z"/>
+<path d="M281 264H414Q434 264 434 284V408Q434 428 414 428H281V380Q281 371.4 272.6 373.1L193 389.4V302.6L272.6 318.9Q281 320.6 281 312Z"/></g></svg>
