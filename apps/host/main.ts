@@ -1,3 +1,4 @@
+import type { MaterialResult } from "../../packages/protocol/index.js";
 import { webPort } from "../web-port.js";
 import { modelFetch } from "./network.js";
 import { writeFileSync, unlinkSync } from "node:fs";
@@ -11,10 +12,15 @@ const port = process.parentPort;
 let service: Awaited<ReturnType<typeof listen>>;
 let saved: (result: { persistent: boolean; error?: boolean }) => void;
 const choices = new Map<number, (path?: string) => void>();
+const materials = new Map<number, (result: MaterialResult) => void>();
 let next = 0;
 let protectedResult: (warning: string) => void;
 port.on("message", async ({ data }) => {
   if (data.type === "route") routes.get(data.id)?.(data.route);
+  if (data.type === "material") {
+    materials.get(data.id)?.(data.result);
+    materials.delete(data.id);
+  }
   if (data.type === "picked") {
     choices.get(data.id)?.(data.path);
     choices.delete(data.id);
@@ -76,6 +82,12 @@ port.on("message", async ({ data }) => {
       cli: data.cli,
       parent: data.parent,
       activity: (running) => port.postMessage({ type: "activity", running }),
+      material: (input) =>
+        new Promise((resolve) => {
+          const id = ++next;
+          materials.set(id, resolve);
+          port.postMessage({ type: "material", id, input });
+        }),
       pick: (title, trustPath) =>
         new Promise((resolve) => {
           const id = ++next;

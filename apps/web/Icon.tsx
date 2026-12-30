@@ -22,6 +22,7 @@ const paths = {
   plus: "M12 5v14M5 12h14",
   folder: "M3 19V5h7l2 3h9v11z",
   search: "M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
+  image: "M3 4h18v16H3zM3 16l6-6 5 5 3-3 4 4M16 8h.01",
   file: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4",
   up: "M12 20V4m-7 7 7-7 7 7",
   stop: "M6 6h12v12H6z",

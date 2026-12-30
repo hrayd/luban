@@ -12,6 +12,8 @@ import { Notice } from "./folders.js";
 import { discover, userSkills } from "./skills.js";
 import { Work, Occupied } from "./work.js";
 import type {
+  MaterialRequest,
+  MaterialResult,
   WebTarget,
   ComposerMode,
   Picture,
@@ -30,6 +32,7 @@ export async function listen(
     version?: string;
     cli?: string;
     activity?: (running: boolean) => void;
+    material?: (input: MaterialRequest) => Promise<MaterialResult>;
     pick?: (title: string, trustPath?: string) => Promise<string | undefined>;
     data: string;
     parent: string;
@@ -77,7 +80,7 @@ export async function listen(
   api.addHook("onRequest", async (req, res) => {
     res.header(
       "Content-Security-Policy",
-      "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     );
     res
       .header("Cache-Control", "no-store")
@@ -306,13 +309,18 @@ export async function listen(
     notify();
     return {};
   });
-  api.setErrorHandler((err, __, res) =>
+  api.setErrorHandler((err, req, res) =>
     res.code(400).send({
       owner: err instanceof Occupied ? err.owner : undefined,
       message:
         err instanceof Notice
           ? err.message
-          : "无法完成操作，请核对工作目录、会话状态和模型设置。",
+          : req.routeOptions.url === "/api/send" &&
+              err instanceof Error &&
+              "statusCode" in err &&
+              err.statusCode === 413
+            ? "发送内容过大，请减少图片或分次发送。"
+            : "无法完成操作，请核对工作目录、会话状态和模型设置。",
     }),
   );
   api.get<{ Querystring: { id?: string } }>(
@@ -381,9 +389,9 @@ export async function listen(
       connectionId: string;
       previous?: string;
       compact?: boolean;
-      image?: Picture;
+      images?: Picture[];
     };
-  }>("/api/send", { bodyLimit: 16 * 1024 * 1024 }, async ({ body }, res) => {
+  }>("/api/send", { bodyLimit: 64 * 1024 * 1024 }, async ({ body }, res) => {
     if (!link || !work || typeof body.text !== "string") throw Error();
     const target = link.find(body.connectionId);
     if (
@@ -411,7 +419,7 @@ export async function listen(
         allowTools: target.config.tools,
         mode: body.mode,
         compact: body.compact,
-        image: body.image,
+        images: body.images,
       },
     );
     if (key) {
@@ -455,10 +463,56 @@ export async function listen(
       return {};
     },
   );
-  api.post<{ Body: Parameters<Work["importText"]>[0] }>(
-    "/api/import",
-    { bodyLimit: 17 * 1024 * 1024 },
-    async ({ body }) => work?.importText(body),
+  api.post("/api/material/choose", async () => {
+    if (!options?.material) throw Error();
+    const result = await options.material({ action: "choose" });
+    if (result.error) throw new Notice(result.error);
+    return result.selections;
+  });
+  api.post<{
+    Body: Parameters<Work["importText"]>[0] & {
+      selection?: string;
+      data?: string;
+    };
+  }>("/api/import", { bodyLimit: 17 * 1024 * 1024 }, async ({ body }) => {
+    if (!body.selection && body.data === undefined)
+      return work?.importText(body);
+    if (!work || !options?.material) throw Error();
+    const result = await options.material(
+      body.selection
+        ? { action: "read", selection: body.selection }
+        : { action: "paste", name: body.name, data: body.data! },
+    );
+    if (result.error) throw new Notice(result.error);
+    if (result.picture) return result;
+    if (!result.name) throw Error();
+    const imported = work.importText({
+      ...body,
+      name: result.name,
+      text: result.text,
+      binary: result.binary,
+    });
+    return {
+      ...imported,
+      original: result.name,
+      token: result.token,
+      thumbnail: result.thumbnail,
+      excerpt: result.text?.slice(0, 600),
+    };
+  });
+  api.post<{ Body: { token?: string; picture?: Picture } }>(
+    "/api/material/open",
+    { bodyLimit: 14 * 1024 * 1024 },
+    async ({ body }) => {
+      if (!options?.material) throw Error();
+      const result = await options.material(
+        body.picture
+          ? { action: "preview", picture: body.picture }
+          : { action: "open", token: body.token ?? "" },
+      );
+      if (result.error) throw new Notice(result.error);
+      return {};
+    },
   );
   api.post<{ Body: { id: string; path?: string } }>(
     "/api/open",

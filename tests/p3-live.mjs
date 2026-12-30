@@ -95,10 +95,10 @@ try {
   }
   if (!skills) {
     const v = await run("请只回复图中各项的名称和数字。", {
-      image: {
+      images: [{
         mimeType: "image/png",
         data: readFileSync("tests/fixtures/inventory.png").toString("base64"),
-      },
+      }],
     });
     const reply = v.messages.at(-1).text;
     assert(/旗帜.{0,10}8/s.test(reply) && /纸箱.{0,10}12/s.test(reply));

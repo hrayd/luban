@@ -114,6 +114,23 @@ export type State = {
 };
 
 export type Picture = { mimeType: "image/png" | "image/jpeg"; data: string };
+export type MaterialRequest =
+  | { action: "choose" }
+  | { action: "read"; selection: string }
+  | { action: "paste"; name: string; data: string }
+  | { action: "open"; token: string }
+  | { action: "preview"; picture: Picture };
+export type MaterialResult = {
+  error?: string;
+  selections?: string[];
+  name?: string;
+  token?: string;
+  picture?: Picture;
+  text?: string;
+  binary?: string;
+  thumbnail?: string;
+};
+
 
 export type ComposerMode = {
   plan?: boolean;

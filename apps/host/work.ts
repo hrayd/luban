@@ -302,7 +302,7 @@ type Run = {
   git?: GitCheck;
   observe?: ReturnType<Link["observe"]>;
   compact?: boolean;
-  image?: Picture;
+  images?: Picture[];
   token: string;
   activity?: string;
   review: Review;
@@ -592,7 +592,7 @@ export class Work {
       trial?: CodingTrial;
       allowTools?: boolean;
       compact?: boolean;
-      image?: Picture;
+      images?: Picture[];
     } = {},
   ) {
     const { expected, preview, connectionId, allowTools = true } = options;
@@ -611,12 +611,14 @@ export class Work {
       (!id || this.lookup(id).connectionId !== connectionId)
     )
       throw new Notice("请使用当前会话连接压缩");
-    const image = options.image;
-    if (image) {
+    const images = options.images ?? [];
+    if (!Array.isArray(images)) throw new Notice("请选择 PNG 或 JPEG 图片");
+    for (const image of images) {
       if (!model.input.includes("image"))
         throw new Notice("当前模型不支持图片，请移除图片或切换模型。");
       if (
-        typeof image.data !== "string" ||
+        typeof image?.data !== "string" ||
+        image.data.length > 4 * Math.ceil((10 * 1024 * 1024) / 3) ||
         !(
           (image.mimeType === "image/png" &&
             image.data.startsWith("iVBORw0KGgo")) ||
@@ -693,7 +695,7 @@ export class Work {
       token: randomUUID(),
       observe: connectionId ? this.link?.observe(connectionId) : undefined,
       compact: options.compact,
-      image,
+      images,
       activity: options.compact ? "正在压缩上下文…" : undefined,
       review: new Review(this.notify, item.cwd, text),
       stopped: false,
@@ -890,15 +892,11 @@ export class Work {
         return;
       }
       await session.prompt(text, {
-        images: run.image
-          ? [
-              {
-                type: "image",
-                data: run.image.data,
-                mimeType: run.image.mimeType,
-              },
-            ]
-          : undefined,
+        images: run.images?.map(({ data, mimeType }) => ({
+          type: "image",
+          data,
+          mimeType,
+        })),
       });
       await session.waitForIdle();
       const last = session.messages.at(-1);
@@ -907,7 +905,7 @@ export class Work {
           last.stopReason === "error" ? failure(last.errorMessage) : undefined;
         if (error) this.errors.set(item.id, failures[error]);
         if (last.stopReason !== "aborted")
-          run.observe?.(error, run.usedTool, !error && !!run.image);
+          run.observe?.(error, run.usedTool, !error && !!run.images?.length);
       }
       item.interrupted =
         !existsSync(item.file) ||

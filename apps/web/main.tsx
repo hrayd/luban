@@ -1,3 +1,8 @@
+import {
+  Attachments,
+  type ImageMaterial,
+  type Material,
+} from "./Attachments.js";
 import { saveOnReload, takeReloadDrafts } from "./reload.js";
 import { RunStatus } from "./RunStatus.js";
 import { projectName } from "./project-name.js";
@@ -22,7 +27,7 @@ import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import type { Picture, State } from "../../packages/protocol/index.js";
+import type { State } from "../../packages/protocol/index.js";
 import "./style.css";
 
 declare global {
@@ -53,7 +58,11 @@ async function refresh(): Promise<void> {
         current = tab.current = "";
         set({ error: "原会话已移除或索引不可用。" });
       }
-      set(useDesk.getState().error === readFailure ? { state, error: "" } : { state });
+      set(
+        useDesk.getState().error === readFailure
+          ? { state, error: "" }
+          : { state },
+      );
     }
   } catch (err) {
     if (n !== seq) return;
@@ -87,7 +96,6 @@ function Desk() {
   const editor = useRef<HTMLTextAreaElement>(null);
   const focusAfterAction = useRef<Element | null>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const [collapsed, collapse] = useState(
     () => matchMedia("(max-width: 680px)").matches,
   );
@@ -126,8 +134,11 @@ function Desk() {
         .catch(() => loadSkills({ skills: [], warnings: ["技能目录不可用"] }));
   }, [state?.view?.id, settings, !!state]);
   const draftKey = state?.view?.id ?? project?.id ?? "";
-  const [pictures, attach] = useState<Record<string, Picture | undefined>>({});
-  const picture = pictures[draftKey];
+  const [pictures, attach] = useState<
+    Record<string, ImageMaterial[] | undefined>
+  >({});
+  const images = pictures[draftKey];
+  const hasImages = !!images?.length;
   const [modes, setModes] = useState<Record<string, ComposerMode>>({});
   const mode = modes[draftKey] ?? {};
   function updateMode(next: ComposerMode) {
@@ -135,14 +146,19 @@ function Desk() {
   }
 
   const [submitted, remember] = useState<
-    Record<string, { text: string; picture?: Picture }>
+    Record<
+      string,
+      { text: string; images?: ImageMaterial[]; files?: Material[] }
+    >
   >({});
-  const [imports, setImports] = useState<Record<string, string[]>>({});
+  const [imports, setImports] = useState<Record<string, Material[]>>({});
+  const files = imports[draftKey];
   const [copying, setCopying] = useState<string>();
   const draft = drafts[draftKey] ?? "";
   const hasDrafts =
     Object.values(drafts).some(Boolean) ||
-    Object.values(pictures).some(Boolean) ||
+    Object.values(pictures).some((items) => items?.length) ||
+    Object.values(imports).some((items) => items.length) ||
     copying !== undefined;
   const sessionId = state?.view?.id;
   const projectId = project?.id ?? prepared?.id;
@@ -158,7 +174,8 @@ function Desk() {
         receipt: string;
         key: string;
         text?: string;
-        picture?: Picture;
+        images?: ImageMaterial[];
+        files?: Material[];
       }
     | undefined
   >(undefined);
@@ -181,7 +198,8 @@ function Desk() {
       pendingDraft.current = {
         ...pending,
         text: saved.drafts[pending.key],
-        picture: saved.pictures[pending.key],
+        images: saved.pictures[pending.key],
+        files: saved.imports[pending.key],
       };
     }
     change(saved.drafts);
@@ -207,7 +225,8 @@ function Desk() {
         sent &&
         sent.receipt === tab.pending &&
         sent.text === drafts[sent.key] &&
-        sent.picture === pictures[sent.key]
+        sent.images === pictures[sent.key] &&
+        sent.files === imports[sent.key]
           ? { receipt: sent.receipt, key: sent.key }
           : undefined,
     });
@@ -276,10 +295,22 @@ function Desk() {
   }, [error, state?.view?.running]);
   const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  useEffect(() => {
+  function latest() {
+    const article = end.current?.closest("article");
     follow.current = true;
-  }, [state?.view?.id, settings]);
-  useEffect(() => {
+    if (article) article.scrollTop = article.scrollHeight;
+  }
+  useLayoutEffect(() => {
+    const article = end.current?.closest("article");
+    if (!article) return;
+    latest();
+    const observer = new ResizeObserver(() => {
+      if (follow.current) latest();
+    });
+    observer.observe(article);
+    return () => observer.disconnect();
+  }, [ready, sessionId, settings]);
+  useLayoutEffect(() => {
     if (
       follow.current &&
       (state?.view?.running ||
@@ -287,13 +318,16 @@ function Desk() {
           ?.closest("article")
           ?.querySelector(".changes[open], .runReview[open], .process[open]"))
     )
-      end.current?.scrollIntoView({ block: "nearest" });
-  }, [state?.view?.messages, settings]);
+      latest();
+  }, [state?.view?.messages]);
   useLayoutEffect(() => {
     const trigger = focusAfterAction.current;
     if (!trigger || busy || current !== (sessionId ?? "")) return;
     focusAfterAction.current = null;
-    if (document.activeElement === trigger || document.activeElement === document.body)
+    if (
+      document.activeElement === trigger ||
+      document.activeElement === document.body
+    )
       editor.current?.focus({ preventScroll: true });
   });
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
@@ -332,61 +366,68 @@ function Desk() {
         previous: v.connectionId,
       });
   }
-  async function add(file: File) {
+  async function add(pasted?: File[]) {
+    focusAfterAction.current = document.activeElement;
     wait(true);
+    let destination = folder;
+    const notices: string[] = [];
+    function append(image: ImageMaterial) {
+      attach((old) => ({
+        ...old,
+        [draftKey]: [...(old[draftKey] ?? []), image],
+      }));
+    }
     try {
-      if (file.type.startsWith("image/")) {
-        if (file.type !== "image/png" && file.type !== "image/jpeg")
-          throw Error("请选择 PNG 或 JPEG 图片。");
-        if (file.size > 10 * 1024 * 1024)
-          throw Error("请使用 10 MB 以内的图片。");
-        const data = await readBase64(file);
-        const mimeType = file.type;
-        attach((old) => ({ ...old, [draftKey]: { mimeType, data } }));
-        set({ error: "" });
-        return;
-      }
-      setCopying(draftKey);
-      let text: string | undefined, binary: string | undefined;
-      if (/\.(xlsx|docx|pdf)$/i.test(file.name)) {
-        if (!file.size || file.size > 12 * 1024 * 1024)
-          throw Error("请选择非空且不超过 12 MB 的办公文件。");
-        binary = await readBase64(file);
-      } else
+      const items: (File | string)[] =
+        pasted ?? (await request("/material/choose", {}));
+      for (const item of items) {
         try {
-          text = new TextDecoder("utf-8", {
-            fatal: true,
-            ignoreBOM: true,
-          }).decode(await file.arrayBuffer());
-        } catch {
-          throw Error("请添加 UTF-8 文本文件，或粘贴文字。");
+          const file = typeof item === "string" ? undefined : item;
+          if (file?.type.startsWith("image/")) {
+            const mimeType = file.type;
+            if (mimeType !== "image/png" && mimeType !== "image/jpeg")
+              throw Error("请选择 PNG 或 JPEG 图片。");
+            if (file.size > 10 * 1024 * 1024)
+              throw Error("请使用 10 MB 以内的图片。");
+            append({ name: file.name, mimeType, data: await readBase64(file) });
+            continue;
+          }
+          if (file && file.size > 12 * 1024 * 1024)
+            throw Error("请使用 12 MB 以内的文件。");
+          if (file) setCopying(draftKey);
+          const result = await request("/import", {
+            id: v?.id,
+            project: destination?.id,
+            parent: state!.parent,
+            preview,
+            selection: typeof item === "string" ? item : undefined,
+            name: file?.name,
+            data: file && (await readBase64(file)),
+          });
+          const { name, token, thumbnail, excerpt } = result;
+          if (result.picture) {
+            append({ name, token, ...result.picture });
+            continue;
+          }
+          if (result.folder) {
+            destination = result.folder;
+            prepare(result.folder);
+          }
+          setImports((old) => ({
+            ...old,
+            [draftKey]: [
+              ...(old[draftKey] ?? []),
+              { name, token, thumbnail, excerpt },
+            ],
+          }));
+          if (name !== result.original)
+            notices.push("已另存为 " + name + "，原件保留。");
+        } catch (e) {
+          occupied((e as { owner?: string }).owner);
+          notices.push(String(e));
         }
-      const result = await request("/import", {
-        id: v?.id,
-        project: folder?.id,
-        parent: state!.parent,
-        preview,
-        name: file.name,
-        text,
-        binary,
-      });
-      if (result.folder) prepare(result.folder);
-      change((old) => ({
-        ...old,
-        [draftKey]: [old[draftKey], "材料：" + result.name + "\n"]
-          .filter(Boolean)
-          .join("\n"),
-      }));
-      setImports((old) => ({
-        ...old,
-        [draftKey]: [...(old[draftKey] ?? []), result.name],
-      }));
-      set({
-        error:
-          result.name !== file.name
-            ? "已另存为 " + result.name + "，原件保留。"
-            : "",
-      });
+      }
+      if (items.length) set({ error: [...new Set(notices)].join(" ") });
     } catch (e) {
       occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
@@ -413,13 +454,21 @@ function Desk() {
       const receipt = url === "send" ? crypto.randomUUID() : undefined;
       if (receipt) {
         tab.pending = receipt;
-        pendingDraft.current = { receipt, key: draftKey, text: draft, picture };
+        pendingDraft.current = {
+          receipt,
+          key: draftKey,
+          text: draft,
+          images,
+          files,
+        };
       }
       const result = await request("/" + (url === "compact" ? "send" : url), {
         id: v?.id,
         receipt,
         ...data,
       });
+      if ((url === "send" || url === "supplement") && current === (v?.id ?? ""))
+        latest();
       if (receipt) {
         delete tab.pending;
         pendingDraft.current = undefined;
@@ -428,6 +477,7 @@ function Desk() {
         url === "history" &&
         (data as { action: string }).action === "delete"
       ) {
+        setImports((old) => ({ ...old, [draftKey]: [] }));
         type("");
         attach((old) => ({ ...old, [draftKey]: undefined }));
         remember((old) => {
@@ -443,7 +493,10 @@ function Desk() {
         if (current === v?.id)
           set({ error: "已提交，等待处理。请在会话中核对是否已接收。" });
       } else if (url === "send") {
-        remember((old) => ({ ...old, [result.id]: { text: draft, picture } }));
+        remember((old) => ({
+          ...old,
+          [result.id]: { text: draft, images, files },
+        }));
         if (!v)
           setModes((old) => ({ ...old, [draftKey]: {}, [result.id]: mode }));
         clearSent();
@@ -662,12 +715,16 @@ function Desk() {
             <Messages
               key={v.id}
               lines={v.messages}
-              blocked={!!draft || !!picture}
+              blocked={!!draft || hasImages || !!files?.length}
               open={(path) => act("open", { path })}
               restore={
                 !v.running
                   ? (m) => {
-                      type(m.image ? m.text.replace(/ \[图片\]$/, "") : m.text);
+                      type(
+                        m.image
+                          ? m.text.replace(/(?: \[图片\])+$/, "")
+                          : m.text,
+                      );
                       set({
                         error:
                           "原请求已恢复，请核对材料和发送目标。未发送的编辑仅保留在本页。",
@@ -687,13 +744,17 @@ function Desk() {
               v.error && (
               <strong className="outcome">
                 {v.error}
-                {submitted[v.id] && !draft && !picture && (
+                {submitted[v.id] && !draft && !hasImages && !files?.length && (
                   <button
                     onClick={() => {
                       type(submitted[v.id].text);
+                      setImports((old) => ({
+                        ...old,
+                        [draftKey]: submitted[v.id].files ?? [],
+                      }));
                       attach((old) => ({
                         ...old,
-                        [draftKey]: submitted[v.id].picture,
+                        [draftKey]: submitted[v.id].images,
                       }));
                     }}
                   >
@@ -755,7 +816,13 @@ function Desk() {
               {(["steer", "followUp"] as const).map((mode) => (
                 <button
                   key={mode}
-                  disabled={busy || offline || !!picture || !draft.trim()}
+                  disabled={
+                    busy ||
+                    offline ||
+                    hasImages ||
+                    !!files?.length ||
+                    !draft.trim()
+                  }
                   title={
                     mode === "steer"
                       ? "本轮工具结束后介入，不能撤回已执行的操作"
@@ -776,30 +843,35 @@ function Desk() {
           )}
           {v?.projectNote && <p className="materialNote">{v.projectNote}</p>}
           {copying === draftKey && <p role="status">正在复制材料…</p>}
-          {!!imports[draftKey]?.length && (
-            <p className="materialNote" role="status">
-              已复制至 {projectName(cwd, state.projects)} ·{" "}
-              {imports[draftKey].join("、")}
-            </p>
-          )}
           <div className="composer">
-            {picture && (
-              <div>
-                待发送 · 已添加{" "}
-                {picture.mimeType === "image/png" ? "PNG" : "JPEG"} 图片
+            <Attachments
+              key={draftKey}
+              files={files ?? []}
+              images={images}
+              busy={busy}
+              error={(error) => set({ error })}
+              remove={(item) => {
+                if ("mimeType" in item)
+                  attach((old) => ({
+                    ...old,
+                    [draftKey]: old[draftKey]?.filter(
+                      (image) => image !== item,
+                    ),
+                  }));
+                else
+                  setImports((old) => ({
+                    ...old,
+                    [draftKey]: files.filter((file) => file !== item),
+                  }));
+                editor.current?.focus({ preventScroll: true });
+              }}
+            />
+            {hasImages && !selected?.vision && (
+              <p className="materialNote">
                 {selected?.vision === false
-                  ? " · 当前模型不支持图片，请移除或切换模型"
-                  : selected?.vision === undefined
-                    ? " · 视觉能力未知"
-                    : ""}
-                <button
-                  onClick={() =>
-                    attach((old) => ({ ...old, [draftKey]: undefined }))
-                  }
-                >
-                  移除图片
-                </button>
-              </div>
+                  ? "当前模型不支持图片，请移除或切换模型"
+                  : "视觉能力未知"}
+              </p>
             )}
             <CommandInput
               key={draftKey + "|" + cwd}
@@ -846,7 +918,7 @@ function Desk() {
               model={chosen}
               select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
               settings={() => settingsPage(true)}
-              file={() => picker.current?.click()}
+              file={() => void add()}
               paste={(file) => {
                 if (v?.running) set({ error: "运行中仅支持补充文字" });
                 else void add(file);
@@ -854,16 +926,6 @@ function Desk() {
               send={() => sendButton.current?.click()}
               skills={library.skills}
             >
-              <input
-                hidden
-                ref={picker}
-                type="file"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void add(f);
-                }}
-              />
               {v && <ContextMeter view={v} offline={offline} />}
               <ModelPicker
                 info={info}
@@ -903,14 +965,20 @@ function Desk() {
                     v?.unavailable ||
                     current !== (v?.id ?? "") ||
                     !selected ||
-                    (!!picture && selected.vision === false) ||
+                    (hasImages && selected.vision === false) ||
                     !draft.trim()
                   }
                   onClick={() =>
                     act("send", {
                       mode,
-                      text: draft,
-                      image: picture,
+                      text: [
+                        draft,
+                        ...(files ?? []).map((file) => "材料：" + file.name),
+                      ].join("\n"),
+                      images: images?.map(({ mimeType, data }) => ({
+                        mimeType,
+                        data,
+                      })),
                       model: c.model,
                       connectionId: c.id,
                       previous: v?.connectionId,

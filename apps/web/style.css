@@ -1591,3 +1591,95 @@ aside small {
 .effortTrack input:is(:active, :focus-visible)::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 18%, transparent);
 }
+
+.composer .attachments {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 6px 9px 5px 3px;
+  margin-top: -5px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.attachment {
+  position: relative;
+  flex: none;
+  width: clamp(88px, 18dvh, 120px);
+}
+.attachment .preview {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 28px;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--side);
+  color: var(--ink);
+  text-align: left;
+}
+.attachment .preview:hover {
+  border-color: var(--muted);
+}
+.preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.preview img.picture {
+  object-fit: contain;
+  object-position: center;
+}
+.preview .excerpt {
+  align-self: stretch;
+  overflow: hidden;
+  white-space: pre-wrap;
+  padding: 7px;
+  font: 5px/1.45 monospace;
+}
+.preview b {
+  place-self: center;
+  color: var(--muted);
+}
+.preview .filename {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--raised);
+  height: 100%;
+  padding-inline: 7px;
+  font-size: 12px;
+  min-width: 0;
+}
+.filename svg {
+  color: var(--blue);
+  flex: none;
+  width: 15px;
+}
+.filename span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.attachment .detach {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #777;
+  color: white;
+  padding: 2px;
+}
+.attachment .detach:hover {
+  background: #444;
+}
+@media (hover: hover) {
+  .attachment:not(:hover, :focus-within) .detach {
+    opacity: 0;
+  }
+}

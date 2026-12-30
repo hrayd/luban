@@ -28,8 +28,8 @@ shell.openPath = async (dir) => {
   return "";
 };
 require("../../dist/desktop/main.cjs");
-require("electron").dialog.showOpenDialog = async () => ({
-  filePaths: [global.pick],
+require("electron").dialog.showOpenDialog = async (opts) => ({
+  filePaths: Array.isArray(global.pick) && opts.properties.includes("multiSelections") ? global.pick : [global.pick],
 });
 require("electron").dialog.showMessageBoxSync = (opts) => {
   global.promptText = opts.message;

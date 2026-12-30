@@ -16,6 +16,12 @@ async function browserTicket(app: ElectronApplication) {
   return app.evaluate(() => global.browserTicket);
 }
 
+async function chooseMaterial(app: ElectronApplication, page: Page, path: string | string[]) {
+  await app.evaluate((_, path) => (global.pick = path), path);
+  await page.getByLabel("材料与指令", { exact: true }).click();
+  await page.getByRole("option", { name: /添加材料/ }).click();
+}
+
 async function selectRemote(page: Page, id = "deepseek-flash") {
   await page.getByRole("button", { name: "获取可用模型" }).click();
   await page.getByRole("button", { name: "取消全选" }).click();
@@ -113,8 +119,8 @@ test("Web entry keeps project and drafts safe after closing desktop", async ({ p
     await checkTools("展开侧栏");
     await expect(desk.locator("aside h1")).toBeHidden();
     await desk.screenshot({ clip: { x: 0, y: 0, width: 360, height: 90 }, path: info.outputPath("collapsed.png") });
-    await desk.locator("input[type=file]").setInputFiles("tests/fixtures/inventory.png");
-    await expect(desk.getByText("移除图片")).toBeVisible();
+    await chooseMaterial(app, desk, realpathSync("tests/fixtures/inventory.png"));
+    await expect(desk.getByRole("button", { name: "移除图片" })).toBeVisible();
     await app.evaluate(() => {
       global.quitChoice = 0;
       global.browserTicket = "";
@@ -122,7 +128,7 @@ test("Web entry keeps project and drafts safe after closing desktop", async ({ p
     await entry.click();
     await expect.poll(() => app.evaluate(() => global.promptText)).toContain("未发送");
     expect(await app.evaluate(() => global.browserTicket)).toBe("");
-    await desk.getByText("移除图片").click();
+    await desk.getByRole("button", { name: "移除图片" }).click();
     await desk.locator("textarea").fill("本机保留");
     await app.evaluate(() => {
       global.promptText = "";
@@ -157,12 +163,10 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     const desktop = await app.firstWindow();
 
     await expect(desktop.getByText("今天想完成什么？")).toBeVisible();
-    await desktop.locator("input[type=file]").setInputFiles({
-      name: "会议.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("虚构会议"),
-    });
-    await expect(desktop.locator("textarea")).toHaveValue(/会议.txt/);
+    const original = join(mkdtempSync(join(tmpdir(), "luban-original-")), "会议.txt");
+    writeFileSync(original, "虚构会议");
+    await chooseMaterial(app, desktop, original);
+    await expect(desktop.locator(".filename")).toHaveText("会议.txt");
     await desktop.locator("textarea").fill("整理会议");
     await desktop.getByRole("button", { name: "连接模型" }).click();
     const key = desktop.getByLabel("API Key");
@@ -498,6 +502,91 @@ test("composer grows from two to eight lines and focuses after project selection
   }
 });
 
+test("composer follows the bottom, preserves reading position and sends only visible attachments", async ({ page }, info) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-scroll-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    await app.firstWindow();
+    const messages = Array.from({ length: 24 }, (_, i) => ({
+      role: i % 2 ? "Luban" : "你", text: "虚构工作记录" + i,
+    }));
+    const model = { id: "sample", provider: "demo", model: "demo", vision: true };
+    const entry = { id: "example", title: "工作记录", cwd: dir };
+    await page.route("**/api/state*", async route => {
+      const response = await route.fetch();
+      const state = await response.json();
+      state.connection = { ...model, choices: [model], configured: true };
+      state.history = [entry];
+      if (route.request().url().includes("?id="))
+        state.view = { ...entry, connectionId: model.id, running: false, messages };
+      await route.fulfill({ response, json: state });
+    });
+    // Use the isolated default folder for this simulated session.
+    await page.route("**/api/import", route => {
+      const body = route.request().postDataJSON();
+      delete body.id;
+      return route.continue({ postData: JSON.stringify(body) });
+    });
+    let sent;
+    await page.route("**/api/send", async route => {
+      sent = route.request().postDataJSON();
+      messages.push({ role: "你", text: sent.text }, { role: "Luban", text: "最新回复" });
+      await route.fulfill({ json: { id: entry.id } });
+    });
+    await page.goto(await browserTicket(app));
+    await page.locator(".sessionRow").first().click();
+    const editor = page.locator("textarea");
+    const article = page.locator("article");
+    const gap = () => article.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await expect(article).toContainText("虚构工作记录23");
+    await expect.poll(gap).toBeLessThan(2);
+    await editor.fill(Array(8).fill("修改要求").join("\n"));
+    await expect.poll(gap).toBeLessThan(2);
+    await editor.fill("继续整理");
+    const original = realpathSync("tests/fixtures/inventory.png");
+    const second = join(dir, "第二张.png");
+    writeFileSync(second, Buffer.concat([readFileSync(original), Buffer.from("second")]));
+    await chooseMaterial(app, page, [original, second]);
+    await expect(page.locator("img.picture")).toHaveCount(2);
+    await editor.evaluate((el, data) => {
+      const clipboardData = new DataTransfer();
+      for (const name of ["第三张.png", "第四张.png"]) {
+        clipboardData.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0)), name], name, { type: "image/png" }));
+      }
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, readFileSync(original).toString("base64"));
+    await expect(page.locator(".filename")).toHaveText(["inventory.png", "第二张.png", "第三张.png", "第四张.png"]);
+    await page.getByRole("button", { name: "移除图片 第三张.png" }).click();
+    await expect(page.locator("img.picture")).toHaveCount(3);
+    await expect.poll(gap).toBeLessThan(2);
+    await article.evaluate(el => el.scrollTop = 200);
+    const long = "项目会议记录与工作进展说明.md";
+    for (const name of [long, "草案.txt"]) {
+      writeFileSync(join(dir, name), "# 会议记录\n\n- 评审项目进展\n- 确认分工");
+      await chooseMaterial(app, page, join(dir, name));
+      await expect(page.locator(".filename").getByText(name)).toBeVisible();
+    }
+    await expect(editor).toHaveValue("继续整理");
+    await page.getByRole("button", { name: "移除 草案.txt" }).click();
+    await page.locator(".attachment").first().hover();
+    await page.locator(".composer").screenshot({ path: info.outputPath("attachments.png") });
+    expect(await article.evaluate(el => el.scrollTop)).toBe(200);
+    await editor.press("Enter");
+    await expect(article).toContainText("最新回复");
+    await expect.poll(gap).toBeLessThan(2);
+    await expect(page.locator(".attachment")).toHaveCount(0);
+    expect(sent.text).toBe("继续整理\n材料：" + long);
+    expect(sent.images).toEqual([
+      readFileSync(original), readFileSync(second),
+      Buffer.concat([readFileSync(original), Buffer.from("第四张.png")]),
+    ].map(bytes => ({ mimeType: "image/png", data: bytes.toString("base64") })));
+  } finally {
+    await app.close();
+  }
+});
+
 test("Web reload restores separate drafts, project and large picture in this tab", async ({
   page,
   context,
@@ -525,21 +614,22 @@ test("Web reload restores separate drafts, project and large picture in this tab
     await page.reload();
     await expect(workspace).toHaveAttribute("title", project);
     await expect(editor).toHaveValue("项目草稿\n第二行");
-    await page.locator("input[type=file]").setInputFiles({
-      name: "large.png",
-      mimeType: "image/png",
-      buffer: Buffer.alloc(5 * 1024 * 1024),
-    });
-    await expect(page.getByText("移除图片")).toBeVisible();
+    const image = join(dir, "large.png");
+    writeFileSync(image, Buffer.concat([readFileSync("tests/fixtures/inventory.png"), Buffer.alloc(5 * 1024 * 1024)]));
+    await chooseMaterial(app, page, [image, realpathSync("tests/fixtures/inventory.png")]);
+    await expect(page.locator("img.picture")).toHaveCount(2);
     await page.reload();
     await expect(workspace).toHaveAttribute("title", project);
     await expect(editor).toHaveValue("项目草稿\n第二行");
-    await page.getByText("移除图片").click();
+    await expect(page.locator(".filename")).toHaveText(["large.png", "inventory.png"]);
+    await page.getByRole("button", { name: "移除图片 large.png" }).click();
+    await expect(page.locator(".filename")).toHaveText("inventory.png");
+    await page.getByRole("button", { name: "移除图片" }).click();
     await editor.clear();
     await page.reload();
     await expect(workspace).toHaveAttribute("title", project);
     await expect(editor).toHaveValue("");
-    await expect(page.getByText("移除图片")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "移除图片" })).toHaveCount(0);
     await page.getByText("新建会话", { exact: true }).click();
     await expect(editor).toHaveValue("默认草稿");
     const other = await context.newPage();
@@ -832,30 +922,25 @@ test("selected and pasted screenshots stay local for a text model", async () => 
     await selectRemote(page, "deepseek-v4-pro");
     await page.locator(".modelForm button[type=submit]").click();
     await page.locator("textarea").fill("描述截图");
-    await page.locator("input[type=file]").setInputFiles("tests/fixtures/inventory.png");
+    await chooseMaterial(app, page, realpathSync("tests/fixtures/inventory.png"));
     const send = page.getByRole("button", { name: "发送" });
     await expect(send).toBeDisabled();
     await expect(page.getByText(/当前模型不支持图片/)).toBeVisible();
-    await page.getByText("移除图片").click();
+    await page.getByRole("button", { name: "打开 inventory.png" }).click();
+    await expect.poll(() => app.evaluate(() => global.opened)).toBe(realpathSync("tests/fixtures/inventory.png"));
+    await page.getByRole("button", { name: "移除图片" }).click();
     await expect(send).toBeEnabled();
-    await page.locator("textarea").evaluate((el) => {
-      const data = new DataTransfer();
-      data.items.add(
-        new File([new Uint8Array([255, 216, 255])], "test.jpg", {
-          type: "image/jpeg",
-        }),
-      );
-      el.dispatchEvent(
-        new ClipboardEvent("paste", {
-          clipboardData: data,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
+    await page.locator("textarea").evaluate((el, data) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], "截图.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, readFileSync("tests/fixtures/inventory.png").toString("base64"));
+    await page.getByRole("button", { name: "打开 截图.png" }).click();
+    await expect.poll(() => app.evaluate(() => global.opened)).toContain("截图.png");
+    expect(readFileSync(await app.evaluate(() => global.opened))).toEqual(readFileSync("tests/fixtures/inventory.png"));
     await expect(send).toBeDisabled();
     await expect(page.locator("textarea")).toHaveValue("描述截图");
-    await page.getByText("移除图片").click();
+    await page.getByRole("button", { name: "移除图片" }).click();
     await expect(send).toBeEnabled();
   } finally {
     await app.close();
@@ -1535,12 +1620,14 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(desk.locator(".modeTags")).toContainText("只读");
     await expect(input).toHaveValue("起草 ");
     await input.fill("/file");
-    const chooser = desk.waitForEvent("filechooser");
+    const original = join(dir, "会议 记录.md");
+    writeFileSync(original, "虚构");
+    await app.evaluate((_, path) => (global.pick = path), original);
     await input.press("Enter");
-    await (
-      await chooser
-    ).setFiles({ name: "会议 记录.md", mimeType: "text/plain", buffer: Buffer.from("虚构") });
-    await expect(input).toHaveValue(/材料：会议 记录.md/);
+    await expect(desk.locator(".excerpt")).toHaveText("虚构");
+    await expect(input).toHaveValue("");
+    await desk.getByRole("button", { name: "打开 会议 记录.md" }).click();
+    await expect.poll(() => app.evaluate(() => global.opened)).toBe(original);
     const parent = await desk.evaluate(
       async () =>
         (
@@ -1606,7 +1693,7 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(list).toContainText("制度.pdf");
     await input.press("Enter");
     await expect(input).toHaveValue('核对@"制度.pdf" ');
-    await expect(desk.locator("footer .materialNote")).toHaveText([/已复制至.*会议 记录.md/]);
+    await expect(desk.locator(".filename")).toHaveText("会议 记录.md");
     await expect(desk.locator("footer")).not.toContainText("项目路径引用");
     await page.route("**/api/state*", async (route) => {
       const s = await (await route.fetch()).json();
@@ -1829,54 +1916,46 @@ test("round two imported material stays with the original project during navigat
       global.trustChoice = 0;
     }, folder);
     await page.locator("aside").getByText("打开项目").click();
-    const input = page.locator("input[type=file]"),
-      editor = page.locator("textarea");
+    const editor = page.locator("textarea");
     await expect(page.locator("button.workspace")).toHaveText("会议");
-    await input.setInputFiles([]);
+    await chooseMaterial(app, page, "");
+    await expect(editor).toBeEnabled();
     await expect(editor).toHaveValue("");
-    await input.setInputFiles({
-      name: "原件.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from([255]),
-    });
+    const source = join(dir, "原件.txt");
+    writeFileSync(source, Buffer.from([255]));
+    await chooseMaterial(app, page, source);
     await expect(page.getByText(/请添加 UTF-8/)).toBeVisible();
     const bytes = Buffer.from([0, 255, 128, 10]);
-    for (const name of ["名单.xlsx", "模板.docx", "制度.pdf"]) {
-      await input.setInputFiles({
-        name,
-        mimeType: "application/octet-stream",
-        buffer: bytes,
-      });
-      await expect(editor).toHaveValue(new RegExp(name));
-      expect(readFileSync(join(folder, name))).toEqual(bytes);
-      await editor.clear();
+    for (const name of ["名单.xlsx", "模板.docx", "制度.pdf", "名单.xlsx"]) {
+      const file = join(dir, name);
+      const copy = name === "名单.xlsx" && (await page.locator(".filename").count()) ? "名单 (1).xlsx" : name;
+      writeFileSync(file, bytes);
+      await chooseMaterial(app, page, file);
+      await expect(page.locator(".filename").last()).toHaveText(copy);
+      expect(readFileSync(join(folder, copy))).toEqual(bytes);
     }
-    await input.setInputFiles({
-      name: "名单.xlsx",
-      mimeType: "application/octet-stream",
-      buffer: bytes,
-    });
-    await expect(editor).toHaveValue(/名单 \(1\).xlsx/);
-    await editor.clear();
+    await editor.fill("请核对");
     await page.route("**/api/import", async (r) => {
       await barrier;
       await r.continue();
     });
-    await input.setInputFiles({
-      name: "原件.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("副本"),
-    });
-    await expect(page.getByText("正在复制材料…")).toBeVisible();
+    writeFileSync(source, "副本");
+    await chooseMaterial(app, page, source);
+    await expect(editor).toBeDisabled();
     await page.locator("aside").getByText("新建会话", { exact: true }).click();
     finish();
     await expect(editor).toBeEnabled();
     await expect(editor).toHaveValue("");
-    await expect(page.getByText(/已复制至/)).toHaveCount(0);
+    await expect(page.locator(".attachment")).toHaveCount(0);
     await page.getByTitle("新建会话", { exact: true }).click();
-    await expect(editor).toHaveValue(/原件 \(1\).txt/);
-    await editor.clear();
-    await expect(page.getByText(/已复制至/)).toContainText("原件 (1).txt");
+    await expect(editor).toHaveValue("请核对");
+    await expect(page.locator(".filename").last()).toHaveText("原件 (1).txt");
+    await page.reload();
+    await page.getByRole("button", { name: "打开 原件 (1).txt" }).click();
+    await expect.poll(() => app.evaluate(() => global.opened)).toBe(source);
+    await page.getByRole("button", { name: "移除 原件 (1).txt" }).click();
+    await expect(page.locator(".attachment")).toHaveCount(4);
+    await expect(editor).toHaveValue("请核对");
     expect(readFileSync(join(folder, "原件.txt"), "utf8")).toBe("原文");
     expect(readFileSync(join(folder, "原件 (1).txt"), "utf8")).toBe("副本");
   } finally {

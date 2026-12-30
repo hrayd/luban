@@ -540,3 +540,23 @@ test.each(["network", "rate"])(
     );
   },
 );
+
+test("Pi receives every attached image in order in one request", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-images-"));
+  const work = new Work(data, join(data, "parent"), () => {});
+  const fetcher = vi.fn().mockResolvedValueOnce(answer("收到"));
+  vi.stubGlobal("fetch", fetcher);
+  const model = { ...getModel("deepseek", "deepseek-flash")!, input: ["text", "image"] };
+  const png = readFileSync("tests/fixtures/inventory.png");
+  const images = [png, Buffer.concat([png, Buffer.from("second")])].map(bytes => ({
+    mimeType: "image/png" as const,
+    data: bytes.toString("base64"),
+  }));
+  const id = work.start("对比两张图", "fake-key", undefined, model, undefined, { images });
+  await vi.waitFor(() => expect(work.view(id).running).toBe(false), { timeout: 4000 });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const last = JSON.parse(fetcher.mock.calls[0][1].body).messages.at(-1);
+  expect(last.content.filter(c => c.type === "image_url").map(c => c.image_url.url))
+    .toEqual(images.map(image => "data:image/png;base64," + image.data));
+  expect(work.view(id).messages[0].text).toBe("对比两张图 [图片] [图片]");
+});

@@ -69,7 +69,7 @@ export function CommandInput({
   select: (id: string) => void;
   settings: () => void;
   file: () => void;
-  paste: (file: File) => void;
+  paste: (files: File[]) => void;
   send: () => void;
   skills: { name: string; description: string }[];
   workspace: ReactNode;
@@ -562,10 +562,10 @@ export function CommandInput({
           }
         }}
         onPaste={(e) => {
-          const f = e.clipboardData.files[0];
-          if (f) {
+          const files = Array.from(e.clipboardData.files);
+          if (files.length) {
             e.preventDefault();
-            paste(f);
+            paste(files);
           }
         }}
         readOnly={loading}

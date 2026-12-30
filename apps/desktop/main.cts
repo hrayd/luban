@@ -1,3 +1,4 @@
+import { material } from "./materials.cjs";
 import {
   ipcMain,
   session,
@@ -202,6 +203,10 @@ async function boot() {
         warning: protectedMessage(source.file, "模型配置"),
       });
     if (m.type === "activity") running = m.running;
+    if (m.type === "material") {
+      const result = await material(m.input).catch(() => ({ error: "无法访问文件，请检查原件。" }));
+      proc.postMessage({ type: "material", id: m.id, result });
+    }
     if (m.type === "pick") {
       try {
         if (m.trustPath) {

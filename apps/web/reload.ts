@@ -1,16 +1,13 @@
-import type {
-  ComposerMode,
-  Picture,
-  State,
-} from "../../packages/protocol/index.js";
+import type { ImageMaterial, Material } from "./Attachments.js";
+import type { ComposerMode, State } from "../../packages/protocol/index.js";
 
 type Folder = State["projects"][number];
 type ReloadDrafts = {
   project?: Folder;
   prepared?: Folder;
   drafts: Record<string, string>;
-  pictures: Record<string, Picture | undefined>;
-  imports: Record<string, string[]>;
+  pictures: Record<string, ImageMaterial[] | undefined>;
+  imports: Record<string, Material[]>;
   modes: Record<string, ComposerMode>;
   targets: Record<string, string>;
   pending?: { receipt: string; key: string };
@@ -62,6 +59,10 @@ export function takeReloadDrafts(
       !value.targets
     )
       return;
+    // A tab opened before multi-image support can still have a single picture.
+    for (const [key, images] of Object.entries(value.pictures)) {
+      if (images && !Array.isArray(images)) value.pictures[key] = [images];
+    }
     if (accepted && value.pending?.receipt === accepted) {
       const source = value.pending.key;
       delete value.drafts[source];
