@@ -12,19 +12,13 @@ import {
   utilityProcess,
   type UtilityProcess,
 } from "electron";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { WebTarget } from "../../packages/protocol/index.js";
 
 const devWeb = !app.isPackaged && app.commandLine.hasSwitch("luban-dev-web");
-if (devWeb) {
-  // Set before the single-instance lock so the packaged app can stay open.
-  const data = app.getPath("userData") + "-web-dev";
-  mkdirSync(data, { recursive: true, mode: 0o700 });
-  app.setPath("userData", data);
-  app.setPath("sessionData", data);
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
-}
+// Both entry points use Electron's default profile and single-instance lock.
+if (devWeb && process.platform === "darwin") app.setActivationPolicy("accessory");
 let restarting = false;
 let devOrigin = "";
 
@@ -181,11 +175,7 @@ async function boot() {
           process.platform === "win32" ? "luban.cmd" : "luban",
         )
       : undefined,
-    devWeb,
-    parent: path.join(
-      app.getPath("documents"),
-      devWeb ? "Luban 开发工作区" : "Luban 工作区",
-    ),
+    parent: path.join(app.getPath("documents"), "Luban 工作区"),
     key: source.key,
     locked: source.locked,
     version,
@@ -337,10 +327,12 @@ async function boot() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_, argv) => {
-    if (!devWeb || !argv.includes("--luban-restart-host")) return open(devWeb);
+    const browser = argv.includes("--luban-dev-web");
+    if (!devWeb || !browser || !argv.includes("--luban-restart-host"))
+      return open(browser);
     if (!ready || quitting || restarting) return;
     if (running) {
-      dialog.showErrorBox("未重启开发服务", "请先停止正在运行的任务。");
+      dialog.showErrorBox("无法重启 Luban", "请先停止正在运行的任务。");
       return;
     }
     restarting = true;
@@ -375,7 +367,7 @@ else {
     const menu = Menu.buildFromTemplate([
       { label: "打开工作台", click: () => open() },
       { label: "在浏览器中打开", click: () => open(true) },
-      { label: devWeb ? "退出 Luban 开发版" : "退出 Luban", click: () => app.quit() },
+      { label: "退出 Luban", click: () => app.quit() },
     ]);
     if (!hiddenTest) {
       const pixels = Buffer.alloc(16 * 16 * 4);
@@ -389,7 +381,7 @@ else {
       });
       if (process.platform === "darwin") icon.setTemplateImage(true);
       tray = new Tray(icon);
-      tray.setToolTip(devWeb ? "Luban 开发版" : "Luban");
+      tray.setToolTip("Luban");
       tray.setContextMenu(menu);
       tray.on("double-click", () => open());
     }

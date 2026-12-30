@@ -6,8 +6,8 @@
   "main": "dist/desktop/main.cjs",
   "packageManager": "pnpm@10.33.4",
   "scripts": {
-    "dev:web": "pnpm build && pnpm resources && electron . --luban-dev-web",
-    "dev:host": "tsc && electron . --luban-dev-web --luban-restart-host",
+    "dev:web": "pnpm build && pnpm resources && node scripts/dev-electron.mjs --luban-dev-web",
+    "dev:host": "tsc && node scripts/dev-electron.mjs --luban-dev-web --luban-restart-host",
     "build": "tsc && pnpm build:web",
     "build:web": "vite build apps/web --base ./ --outDir ../../dist/web --emptyOutDir",
     "typecheck": "tsc --noEmit",
@@ -16,7 +16,7 @@
     "e2e:foreground": "pnpm build && playwright test app.spec.ts --grep @foreground",
     "e2e:full": "pnpm build && playwright test app.spec.ts",
     "pack:local": "pnpm build && pnpm resources && node node_modules/electron/install.js && electron-builder --dir",
-    "start": "pnpm build && pnpm resources && electron .",
+    "start": "pnpm build && pnpm resources && node scripts/dev-electron.mjs",
     "resources": "node scripts/resources.mjs",
     "dist": "pnpm build && pnpm resources && node node_modules/electron/install.js && electron-builder"
   },

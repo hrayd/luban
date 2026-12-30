@@ -1,4 +1,4 @@
-import { devWebPort, webPort } from "../web-port.js";
+import { webPort } from "../web-port.js";
 import { browserKey, base64 } from "./browser-key.js";
 import type { WebTarget } from "../../packages/protocol/index.js";
 // Some privacy settings disable both sessionStorage and IndexedDB.
@@ -14,9 +14,7 @@ export const tab: Record<string, string> = (() => {
 const ticket = location.hash.slice(1);
 export const hasTicket = !!ticket;
 history.replaceState(null, "", "/");
-const trustedOrigin =
-  !window.lubanWeb && [webPort, devWebPort].includes(Number(location.port));
-if (location.port === String(devWebPort)) document.title = "Luban 开发版";
+const trustedOrigin = !window.lubanWeb && location.port === String(webPort);
 export const unauthorized = "当前浏览器尚未授权，请从 Luban 桌面端打开 Web。";
 async function auth(path: string, body: object) {
   const res = await fetch("/api/" + path, {

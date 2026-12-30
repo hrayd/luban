@@ -2001,7 +2001,7 @@ test("Web development opens only the browser and reconnects after Host restart",
     await expect.poll(() => app.evaluate(() => global.browserTicket)).toBeTruthy();
     const url = await app.evaluate(() => global.browserTicket);
     const origin = new URL(url).origin;
-    expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(dir + "-web-dev");
+    expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(dir);
     expect(app.windows()).toHaveLength(0);
     expect((await fetch(origin + "/api/state")).status).toBe(401);
     await page.goto(url);
@@ -2013,23 +2013,69 @@ test("Web development opens only the browser and reconnects after Host restart",
       });
       return (await state.json()).parent;
     });
-    expect(parent).toBe(join(dir, "Luban 开发工作区"));
+    expect(parent).toBe(join(dir, "Luban 工作区"));
+    await expect(page).toHaveTitle("Luban 工作台");
+    const labels = await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items.map(item => item.label),
+    );
+    expect(labels).toContain("退出 Luban");
+    expect(labels.join(" ")).not.toMatch(/开发|测试|调试|内测/);
     await page.reload();
     await expect(page.locator("aside h1")).toHaveText("Luban");
-    if (origin !== "http://127.0.0.1:16889") {
-      await expect(page.getByText(/16889 已被占用/)).toBeVisible();
+    if (origin !== "http://127.0.0.1:16888") {
+      await expect(page.getByText(/16888 已被占用/)).toBeVisible();
       return;
     }
-    await expect(page).toHaveTitle("Luban 开发版");
     const first = await page.evaluate(() => sessionStorage.token);
-    await page.locator("textarea").fill("保留开发草稿");
+    await page.locator("textarea").fill("保留草稿");
     await app.evaluate(() => { global.browserTicket = ""; });
     await promisify(execFile)(createRequire(import.meta.url)("electron"), [...args, "--luban-restart-host"], { timeout: 6000 });
     await expect.poll(() => page.evaluate(() => sessionStorage.token), { timeout: 10000 }).not.toBe(first);
-    await expect(page.locator("textarea")).toHaveValue("保留开发草稿");
+    await expect(page.locator("textarea")).toHaveValue("保留草稿");
     await expect(page.locator("textarea")).toBeEnabled();
     expect(await app.evaluate(() => global.browserTicket)).toBe("");
     expect(app.windows()).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Web development and desktop share projects and one Host per profile", async ({ page }) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "luban-shared-")));
+  const project = join(realpathSync(mkdtempSync(join(tmpdir(), "luban-project-"))), "shared-project");
+  mkdirSync(project);
+  const args = ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir];
+  const dev = [...args, "--luban-dev-web"];
+  const launchAgain = (command: string[]) =>
+    promisify(execFile)(createRequire(import.meta.url)("electron"), command, { timeout: 6000 });
+  const desktop = await _electron.launch({ args });
+  try {
+    const desk = await desktop.firstWindow();
+    await desktop.evaluate((_, path) => (global.pick = path), project);
+    await desk.locator("aside").getByText("打开项目").click();
+    await expect(desk.locator("button.workspace")).toHaveAttribute("title", project);
+    await launchAgain(dev);
+    await expect.poll(() => desktop.evaluate(() => global.browserTicket)).toBeTruthy();
+    const url = await desktop.evaluate(() => global.browserTicket);
+    expect(new URL(url).origin).toBe(new URL(desk.url()).origin);
+    await page.goto(url);
+    await expect(page).toHaveTitle("Luban 工作台");
+    await expect(page.locator("aside")).toContainText("shared-project");
+  } finally {
+    await desktop.close();
+  }
+  const app = await _electron.launch({ args: dev });
+  try {
+    await expect.poll(() => app.evaluate(() => global.browserTicket)).toBeTruthy();
+    const url = await app.evaluate(() => global.browserTicket);
+    await page.goto(url);
+    await expect(page).toHaveTitle("Luban 工作台");
+    await expect(page.locator("aside")).toContainText("shared-project");
+    const window = app.waitForEvent("window");
+    await launchAgain(args);
+    const desk = await window;
+    await expect(desk.locator("aside")).toContainText("shared-project");
+    expect(new URL(desk.url()).origin).toBe(new URL(url).origin);
   } finally {
     await app.close();
   }
