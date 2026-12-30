@@ -529,8 +529,13 @@ test("Web reload reconciles an accepted send without replaying its draft", async
     await editor.fill("虚构会议");
     await page.getByRole("button", { name: "发送" }).click();
     await expect.poll(() => sent).toBe(1);
+    // The receipt succeeds, but the session cannot load until the next reload.
+    await page.route("**/api/state?id=*", (route) => route.abort());
     await page.reload();
     release();
+    await expect(page.locator("h1")).toContainText("读取失败");
+    await page.unroute("**/api/state?id=*");
+    await page.reload();
     await expect(page.getByText("纪要已生成")).toBeVisible();
     await expect(editor).toHaveValue("");
     await editor.fill("会话草稿");

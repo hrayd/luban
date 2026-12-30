@@ -31,7 +31,6 @@ declare global {
   }
 }
 const desktop = window.lubanWeb;
-let acceptedReceipt: string | undefined;
 type Project = State["projects"][number];
 const useDesk = create<{
   project?: Project;
@@ -165,7 +164,8 @@ function Desk() {
   useLayoutEffect(() => {
     // Wait for authentication and receipt reconciliation before consuming the draft.
     if (!state) return;
-    const saved = takeReloadDrafts(hasTicket, acceptedReceipt);
+    const saved = takeReloadDrafts(hasTicket, tab.acceptedReceipt);
+    delete tab.acceptedReceipt;
     if (!saved) return;
     const { project: previous, pending } = saved;
     if (previous && !current) {
@@ -934,7 +934,8 @@ async function recover() {
       const { id } = await request("/receipt?key=" + encodeURIComponent(key));
       if (id && key === tab.pending) {
         accepted = true;
-        acceptedReceipt = key;
+        // A second reload can occur before the session and its drafts are ready.
+        if (!desktop && !useDesk.getState().state) tab.acceptedReceipt = key;
         current = tab.current = id;
         delete tab.pending;
         set({ error: "已核实发送成功，请查看会话。" });
