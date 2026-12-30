@@ -12,9 +12,21 @@ import {
   utilityProcess,
   type UtilityProcess,
 } from "electron";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { WebTarget } from "../../packages/protocol/index.js";
+
+const devWeb = !app.isPackaged && app.commandLine.hasSwitch("luban-dev-web");
+if (devWeb) {
+  // Set before the single-instance lock so the packaged app can stay open.
+  const data = app.getPath("userData") + "-web-dev";
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  app.setPath("userData", data);
+  app.setPath("sessionData", data);
+  if (process.platform === "darwin") app.setActivationPolicy("accessory");
+}
+let restarting = false;
+let devOrigin = "";
 
 // Only the unpackaged Playwright fixture opts in. CLI background startup
 // still needs its tray and must be able to show a window later.
@@ -169,7 +181,11 @@ async function boot() {
           process.platform === "win32" ? "luban.cmd" : "luban",
         )
       : undefined,
-    parent: path.join(app.getPath("documents"), "Luban 工作区"),
+    devWeb,
+    parent: path.join(
+      app.getPath("documents"),
+      devWeb ? "Luban 开发工作区" : "Luban 工作区",
+    ),
     key: source.key,
     locked: source.locked,
     version,
@@ -243,7 +259,12 @@ async function boot() {
     if (m.type === "ready") {
       clearTimeout(timer);
       ready = true;
-      if (!process.argv.includes("--luban-background")) open();
+      if (devWeb) {
+        console.log("Luban Web", m.origin);
+        // A retained tab reconnects using the existing browser authorization.
+        if (m.origin !== devOrigin) open(true);
+        devOrigin = m.origin;
+      } else if (!process.argv.includes("--luban-background")) open();
     }
     if (m.type === "ticket") {
       if (m.browser) {
@@ -266,6 +287,11 @@ async function boot() {
     ready = false;
     if (quitting) {
       app.quit();
+      return;
+    }
+    if (restarting) {
+      restarting = false;
+      void boot();
       return;
     }
     win?.destroy();
@@ -310,8 +336,20 @@ async function boot() {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", () => open());
-  app.on("activate", () => open());
+  app.on("second-instance", (_, argv) => {
+    if (!devWeb || !argv.includes("--luban-restart-host")) return open(devWeb);
+    if (!ready || quitting || restarting) return;
+    if (running) {
+      dialog.showErrorBox("未重启开发服务", "请先停止正在运行的任务。");
+      return;
+    }
+    restarting = true;
+    ready = false;
+    child?.postMessage({ type: "quit" });
+  });
+  app.on("activate", () => {
+    if (!devWeb) open();
+  });
   app.on("window-all-closed", () => {});
   app.on("before-quit", (e) => {
     if (!child) return;
@@ -337,7 +375,7 @@ else {
     const menu = Menu.buildFromTemplate([
       { label: "打开工作台", click: () => open() },
       { label: "在浏览器中打开", click: () => open(true) },
-      { label: "退出 Luban", click: () => app.quit() },
+      { label: devWeb ? "退出 Luban 开发版" : "退出 Luban", click: () => app.quit() },
     ]);
     if (!hiddenTest) {
       const pixels = Buffer.alloc(16 * 16 * 4);
@@ -351,7 +389,7 @@ else {
       });
       if (process.platform === "darwin") icon.setTemplateImage(true);
       tray = new Tray(icon);
-      tray.setToolTip("Luban");
+      tray.setToolTip(devWeb ? "Luban 开发版" : "Luban");
       tray.setContextMenu(menu);
       tray.on("double-click", () => open());
     }

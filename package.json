@@ -6,7 +6,10 @@
   "main": "dist/desktop/main.cjs",
   "packageManager": "pnpm@10.33.4",
   "scripts": {
-    "build": "tsc && vite build apps/web --base ./ --outDir ../../dist/web --emptyOutDir",
+    "dev:web": "pnpm build && pnpm resources && electron . --luban-dev-web",
+    "dev:host": "tsc && electron . --luban-dev-web --luban-restart-host",
+    "build": "tsc && pnpm build:web",
+    "build:web": "vite build apps/web --base ./ --outDir ../../dist/web --emptyOutDir",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "pnpm build && playwright test app.spec.ts --grep-invert @foreground",

@@ -1,4 +1,4 @@
-import { webPort } from "../web-port.js";
+import { devWebPort, webPort } from "../web-port.js";
 import { modelFetch } from "./network.js";
 import { writeFileSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -70,7 +70,7 @@ port.on("message", async ({ data }) => {
       });
     service = await listen(path.join(import.meta.dirname, "../web"), link, {
       data: data.data,
-      webPort,
+      webPort: data.devWeb ? devWebPort : webPort,
       version: data.version,
       system: data.system,
       cli: data.cli,
@@ -84,7 +84,7 @@ port.on("message", async ({ data }) => {
         }),
       open: (dir) => port.postMessage({ type: "open", dir }),
     });
-    port.postMessage({ type: "ready" });
+    port.postMessage({ type: "ready", origin: service.origin });
   }
   if (data.type === "saved") saved(data);
   if (data.type === "ticket")

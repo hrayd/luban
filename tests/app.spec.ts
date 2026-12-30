@@ -1992,3 +1992,45 @@ test("bookmark survives browser and Host restart until desktop revocation", asyn
     for (const path of [profile, dir]) rmSync(path, {recursive:true,force:true});
   }
 });
+
+test("Web development opens only the browser and reconnects after Host restart", async ({ page }) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "luban-dev-")));
+  const args = ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir, "--luban-dev-web"];
+  const app = await _electron.launch({ args });
+  try {
+    await expect.poll(() => app.evaluate(() => global.browserTicket)).toBeTruthy();
+    const url = await app.evaluate(() => global.browserTicket);
+    const origin = new URL(url).origin;
+    expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(dir + "-web-dev");
+    expect(app.windows()).toHaveLength(0);
+    expect((await fetch(origin + "/api/state")).status).toBe(401);
+    await page.goto(url);
+    await expect(page.locator("aside h1")).toHaveText("Luban");
+    expect(page.url()).toBe(origin + "/");
+    const parent = await page.evaluate(async () => {
+      const state = await fetch("/api/state", {
+        headers: { Authorization: "Bearer " + sessionStorage.token },
+      });
+      return (await state.json()).parent;
+    });
+    expect(parent).toBe(join(dir, "Luban 开发工作区"));
+    await page.reload();
+    await expect(page.locator("aside h1")).toHaveText("Luban");
+    if (origin !== "http://127.0.0.1:16889") {
+      await expect(page.getByText(/16889 已被占用/)).toBeVisible();
+      return;
+    }
+    await expect(page).toHaveTitle("Luban 开发版");
+    const first = await page.evaluate(() => sessionStorage.token);
+    await page.locator("textarea").fill("保留开发草稿");
+    await app.evaluate(() => { global.browserTicket = ""; });
+    await promisify(execFile)(createRequire(import.meta.url)("electron"), [...args, "--luban-restart-host"], { timeout: 6000 });
+    await expect.poll(() => page.evaluate(() => sessionStorage.token), { timeout: 10000 }).not.toBe(first);
+    await expect(page.locator("textarea")).toHaveValue("保留开发草稿");
+    await expect(page.locator("textarea")).toBeEnabled();
+    expect(await app.evaluate(() => global.browserTicket)).toBe("");
+    expect(app.windows()).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
