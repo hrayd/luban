@@ -1,3 +1,4 @@
+import { saveOnReload, takeReloadDrafts } from "./reload.js";
 import { RunStatus } from "./RunStatus.js";
 import { projectName } from "./project-name.js";
 import { CommandInput } from "./CommandInput.js";
@@ -19,7 +20,7 @@ import { Icon } from "./Icon.js";
 import { Message } from "./Message.js";
 import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { Picture, State } from "../../packages/protocol/index.js";
 import "./style.css";
@@ -30,6 +31,7 @@ declare global {
   }
 }
 const desktop = window.lubanWeb;
+let acceptedReceipt: string | undefined;
 type Project = State["projects"][number];
 const useDesk = create<{
   project?: Project;
@@ -150,6 +152,76 @@ function Desk() {
       drafts: hasDrafts,
     });
   }, [sessionId, projectId, hasDrafts]);
+  const pendingDraft = useRef<
+    | {
+        receipt: string;
+        key: string;
+        text?: string;
+        picture?: Picture;
+      }
+    | undefined
+  >(undefined);
+  const ready = !!state;
+  useLayoutEffect(() => {
+    // Wait for authentication and receipt reconciliation before consuming the draft.
+    if (!state) return;
+    const saved = takeReloadDrafts(hasTicket, acceptedReceipt);
+    if (!saved) return;
+    const { project: previous, pending } = saved;
+    if (previous && !current) {
+      const original = state.projects.find(
+        (item) => item.id === previous.id && item.cwd === previous.cwd,
+      );
+      if (original) choose(original);
+      else set({ error: "原项目不可用，请重新选择项目。" });
+    }
+    if (pending && pending.receipt === tab.pending) {
+      pendingDraft.current = {
+        ...pending,
+        text: saved.drafts[pending.key],
+        picture: saved.pictures[pending.key],
+      };
+    }
+    change(saved.drafts);
+    attach(saved.pictures);
+    setImports(saved.imports);
+    prepare(saved.prepared);
+    setModes(saved.modes);
+    target(saved.targets);
+  }, [ready]);
+  useLayoutEffect(() => {
+    if (desktop || !ready) return;
+    const sent = pendingDraft.current;
+    return saveOnReload({
+      project: sessionId ? undefined : project,
+      prepared,
+      drafts,
+      pictures,
+      imports,
+      modes,
+      targets,
+      // A late receipt must not clear a newer edit in the same input.
+      pending:
+        sent &&
+        sent.receipt === tab.pending &&
+        sent.text === drafts[sent.key] &&
+        sent.picture === pictures[sent.key]
+          ? { receipt: sent.receipt, key: sent.key }
+          : undefined,
+    });
+  }, [
+    ready,
+    sessionId,
+    project,
+    prepared,
+    drafts,
+    pictures,
+    imports,
+    modes,
+    targets,
+    busy,
+  ]);
+
   const [tipClosed, closeTip] = useState(false);
   const showTip =
     desktop &&
@@ -333,13 +405,19 @@ function Desk() {
     set({ error: "" });
     try {
       const receipt = url === "send" ? crypto.randomUUID() : undefined;
-      if (receipt) tab.pending = receipt;
+      if (receipt) {
+        tab.pending = receipt;
+        pendingDraft.current = { receipt, key: draftKey, text: draft, picture };
+      }
       const result = await request("/" + (url === "compact" ? "send" : url), {
         id: v?.id,
         receipt,
         ...data,
       });
-      if (receipt) delete tab.pending;
+      if (receipt) {
+        delete tab.pending;
+        pendingDraft.current = undefined;
+      }
       if (
         url === "history" &&
         (data as { action: string }).action === "delete"
@@ -383,6 +461,7 @@ function Desk() {
           return;
         }
         delete tab.pending;
+        pendingDraft.current = undefined;
       }
       occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
@@ -860,6 +939,7 @@ async function recover() {
       const { id } = await request("/receipt?key=" + encodeURIComponent(key));
       if (id && key === tab.pending) {
         accepted = true;
+        acceptedReceipt = key;
         current = tab.current = id;
         delete tab.pending;
         set({ error: "已核实发送成功，请查看会话。" });

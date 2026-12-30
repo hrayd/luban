@@ -13,7 +13,7 @@ export const tab: Record<string, string> = (() => {
 })();
 const ticket = location.hash.slice(1);
 export const hasTicket = !!ticket;
-history.replaceState(null, "", "/");
+if (ticket) history.replaceState(null, "", "/");
 const trustedOrigin = !window.lubanWeb && location.port === String(webPort);
 export const unauthorized = "当前浏览器尚未授权，请从 Luban 桌面端打开 Web。";
 async function auth(path: string, body: object) {

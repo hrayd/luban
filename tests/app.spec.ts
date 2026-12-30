@@ -435,6 +435,115 @@ test("both entrances use desktop picker without creating a default folder", asyn
     await app.close();
   }
 });
+test("Web reload restores separate drafts, project and large picture in this tab", async ({
+  page,
+  context,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-reload-"));
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "luban-project-")));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    await page.goto(await browserTicket(app));
+    const editor = page.locator("textarea");
+    const workspace = page.locator("button.workspace");
+    await editor.fill("默认草稿");
+    await app.evaluate((_, path) => (global.pick = path), project);
+    await page.getByText("打开项目", { exact: true }).click();
+    await expect(workspace).toHaveAttribute("title", project);
+    await expect(editor).toHaveValue("");
+    await editor.fill("项目草稿\n第二行");
+    // Reload again while the first document is still connecting.
+    await page.route("**/api/state", (route) => route.abort(), { times: 1 });
+    await page.reload();
+    await expect(page.locator("h1")).toContainText("连接失效");
+    await page.reload();
+    await expect(workspace).toHaveAttribute("title", project);
+    await expect(editor).toHaveValue("项目草稿\n第二行");
+    await page.locator("input[type=file]").setInputFiles({
+      name: "large.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(5 * 1024 * 1024),
+    });
+    await expect(page.getByText("移除图片")).toBeVisible();
+    await page.reload();
+    await expect(workspace).toHaveAttribute("title", project);
+    await expect(editor).toHaveValue("项目草稿\n第二行");
+    await page.getByText("移除图片").click();
+    await editor.clear();
+    await page.reload();
+    await expect(workspace).toHaveAttribute("title", project);
+    await expect(editor).toHaveValue("");
+    await expect(page.getByText("移除图片")).toHaveCount(0);
+    await page.getByText("新建会话", { exact: true }).click();
+    await expect(editor).toHaveValue("默认草稿");
+    const other = await context.newPage();
+    await other.goto(await browserTicket(app));
+    await expect(other.locator("textarea")).toHaveValue("");
+    await page.locator(".recent").getByTitle("新建会话").click();
+    await expect(workspace).toHaveAttribute("title", project);
+    await editor.fill("旧项目内容");
+    await desk.locator(".recent").getByTitle("项目选项").click();
+    await desk.getByText("移除项目").click();
+    await expect(page.locator(".recent")).toHaveCount(0);
+    await page.reload();
+    await expect(
+      page.getByText("原项目不可用，请重新选择项目。"),
+    ).toBeVisible();
+    await expect(workspace).toHaveText("选择项目");
+    await expect(editor).toHaveValue("默认草稿");
+  } finally {
+    await app.close();
+  }
+});
+
+test("Web reload reconciles an accepted send without replaying its draft", async ({
+  page,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-receipt-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    await desk.getByText("连接模型").click();
+    await desk.getByLabel("API Key").fill("controlled-only");
+    await selectRemote(desk);
+    await desk.locator(".modelForm button[type=submit]").click();
+    await page.goto(await browserTicket(app));
+    const editor = page.locator("textarea");
+    let sent = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/send", async (route) => {
+      const response = await route.fetch();
+      expect(response.ok()).toBeTruthy();
+      sent++;
+      await held;
+      await route.abort();
+    });
+    await editor.fill("虚构会议");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect.poll(() => sent).toBe(1);
+    await page.reload();
+    release();
+    await expect(page.getByText("纪要已生成")).toBeVisible();
+    await expect(editor).toHaveValue("");
+    await editor.fill("会话草稿");
+    await page.reload();
+    await expect(editor).toHaveValue("会话草稿");
+    await page.getByText("新建会话", { exact: true }).click();
+    await expect(editor).toHaveValue("");
+    expect(sent).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
 test("busy project draft survives while another window awaits review", async ({ page: web }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-")),
     project = mkdtempSync(join(tmpdir(), "harbor-"));
@@ -745,7 +854,11 @@ async function checkConnections(web?: Page) {
     await expect(page.getByText(/重选连接/)).toBeVisible();
     await expect(page.getByText("纪要已生成")).toBeVisible();
     await settings.click();
-    await page.getByText("本次使用").click();
+    await page.getByRole("button", { name: "本次使用", exact: true }).click();
+    if (web) {
+      await expect(page.getByText(/发送会将历史/)).toBeVisible();
+      await page.reload();
+    }
     await expect(page.getByText(/发送会将历史/)).toBeVisible();
     await expect(draft).toHaveValue("保留的要求");
     await page.getByText("新建空白会话").click();
