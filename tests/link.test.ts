@@ -70,7 +70,7 @@ test("thinking belongs to one saved model and cannot enable unknown capabilities
     ]),
   ).toBe("");
   const [a, b] = link.status().choices;
-  expect(a.thinking).toBe("off");
+  expect(a.thinking).toBe("high");
   expect(await link.setThinking(a.id!, "medium")).toContain("不支持");
   const observed = link.observe(a.id!);
   expect(await link.setThinking(a.id!, "low")).toBe("");
@@ -89,7 +89,13 @@ test("thinking belongs to one saved model and cannot enable unknown capabilities
     raw.replace('"thinking":"low"', '"thinking":"medium"'),
     async () => false,
   );
-  expect(stale.status().thinking).toBe("off");
+  expect(stale.status().thinking).toBe("high");
+  expect(await link.setThinking(a.id!)).toContain("不支持");
+  expect(await link.setThinking(a.id!, null)).toBe("");
+  expect(link.find(a.id!)?.config.thinking).toBeUndefined();
+  expect(
+    new Link(raw, async () => true).status().choices.map((m) => m.thinking),
+  ).toEqual(["high", "high"]);
   expect(
     await link.configureOne("fake", "deepseek-flash", {
       name: "custom",

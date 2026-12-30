@@ -21,8 +21,13 @@ export const cases = [
       "defaults.cjs":
         "exports.configure=opts=>({ retries:opts.retries || 3 });",
     },
-    report: [/defaults\.cjs/, /\|\|/, /0/, /\?\?|空值|null|undefined/],
-    sample: "defaults.cjs 的 || 将 0 替换，应改 ??",
+    report: [
+      /defaults\.cjs/,
+      /retries\s*\|\|\s*3/,
+      /0/,
+      /\?\?|空值|null|undefined/,
+    ],
+    sample: "defaults.cjs 的 opts.retries || 3 将 0 替换，应改 ??",
   },
   {
     name: "local",

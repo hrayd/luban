@@ -35,19 +35,25 @@ export function codingPolicy(
       }
     }
   }
+  return {
+    thinkingLevel,
+    append: trial === "B" || trial === "D" ? toolGuidance(active) : [],
+  };
+}
+
+export function toolGuidance(
+  active: Pick<ToolDefinition, "name" | "promptGuidelines">[],
+) {
   const guidelines = new Set<string>();
-  if (trial === "B" || trial === "D") {
-    for (const tool of active) {
-      if (!["read", "write", "edit"].includes(tool.name)) continue;
-      for (const rule of tool.promptGuidelines ?? [])
-        if (rule.trim()) guidelines.add(rule.trim());
-    }
+  for (const tool of active) {
+    if (!["read", "write", "edit"].includes(tool.name)) continue;
+    for (const rule of tool.promptGuidelines ?? [])
+      if (rule.trim()) guidelines.add(rule.trim());
   }
-  const append = guidelines.size
+  return guidelines.size
     ? [
         "以下规范适用于源码与普通文本。处理办公文件时遵循对应技能和办公工具限制。",
         ...guidelines,
       ]
     : [];
-  return { thinkingLevel, append };
 }

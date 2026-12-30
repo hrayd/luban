@@ -20,6 +20,18 @@ export function noRedirect(fetcher: typeof fetch): typeof fetch {
   return (url, init) => fetcher(url, { ...init, redirect: "error" });
 }
 export type Builtin = Model<Api>;
+// Pi 1.12 exports the clamp but not the SDK default from its package root.
+// Read the same constant as createAgentSession, without loading user settings.
+const { DEFAULT_THINKING_LEVEL }: { DEFAULT_THINKING_LEVEL: ThinkingLevel } =
+  await import(
+    new URL(
+      "./core/defaults.js",
+      import.meta.resolve("@earendil-works/pi-coding-agent"),
+    ).href
+  );
+export function piDefault(model: Builtin) {
+  return clampThinkingLevel(model, DEFAULT_THINKING_LEVEL);
+}
 export const model: Builtin = getModel("deepseek", "deepseek-flash")!;
 const protocols = [
   "openai-completions",
@@ -259,21 +271,25 @@ export class Link {
     const s = this.find(id);
     return s ? resolve(s.config)! : model;
   }
-  thinking(id: string): ThinkingLevel {
-    const saved = this.find(id);
-    const level = saved?.config.thinking;
-    // Never round a stale choice up after a catalog change.
+  thinkingOverride(id: string) {
+    const level = this.find(id)?.config.thinking;
     return level && getSupportedThinkingLevels(this.current(id)).includes(level)
       ? level
-      : "off";
+      : undefined;
   }
-  async setThinking(id: string, level?: ThinkingLevel) {
+  async setThinking(id: string, level?: ThinkingLevel | null) {
     const saved = id && this.find(id);
     if (!saved) return "连接已移除";
     const levels = getSupportedThinkingLevels(this.current(id));
-    if (!level || levels.length < 2 || !levels.includes(level))
+    if (
+      levels.length < 2 ||
+      (level !== null && (!level || !levels.includes(level)))
+    )
       return "该模型不支持所选推理等级";
-    return this.commit(this.list, this.selected, { saved, level });
+    return this.commit(this.list, this.selected, {
+      saved,
+      level: level ?? undefined,
+    });
   }
   credential(id = this.selected) {
     return this.find(id)?.key ?? "";
@@ -284,7 +300,9 @@ export class Link {
         last = this.results.get(saved),
         selected = resolve(c)!,
         preset = describe(selected),
-        levels = getSupportedThinkingLevels(selected);
+        levels = getSupportedThinkingLevels(selected),
+        override =
+          c.thinking && levels.includes(c.thinking) ? c.thinking : undefined;
       return {
         lastRequest: last?.error
           ? failures[last.error]
@@ -295,10 +313,8 @@ export class Link {
         usedImage: last?.image,
         ...preset,
         levels,
-        thinking:
-          c.thinking && levels.includes(c.thinking)
-            ? c.thinking
-            : clampThinkingLevel(selected, "off"),
+        thinking: override ?? piDefault(selected),
+        thinkingOverridden: override !== undefined,
         id,
         group,
         provider: c.name || preset.provider,
@@ -317,7 +333,7 @@ export class Link {
   private async commit(
     list: Saved[],
     selected: string,
-    change?: { saved: Saved; level: ThinkingLevel },
+    change?: { saved: Saved; level?: ThinkingLevel },
   ) {
     if (this.warning) return this.warning;
     try {
@@ -325,15 +341,13 @@ export class Link {
       for (const { id, group, key, config } of list) {
         if (!accounts.has(group))
           accounts.set(group, { id: group, key, models: [] });
-        accounts
-          .get(group)!
-          .models.push({
-            id,
-            config:
-              change?.saved.id === id
-                ? { ...config, thinking: change.level }
-                : config,
-          });
+        accounts.get(group)!.models.push({
+          id,
+          config:
+            change?.saved.id === id
+              ? { ...config, thinking: change.level }
+              : config,
+        });
       }
       const persistent = await this.save(
         JSON.stringify({ accounts: [...accounts.values()], selected }),

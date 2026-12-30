@@ -706,15 +706,22 @@ async function checkConnections(web?: Page) {
       await expect(draft).toBeVisible();
     }
     await add("first-fiction");
-    await settings.click();
-    const thinking = page.getByLabel("deepseek-flash 推理等级");
-    await expect(thinking).toHaveValue("off");
-    await thinking.selectOption("low");
-    await expect(thinking).toHaveValue("low");
-    await page.getByText("返回应用").click();
-    await settings.click();
-    await expect(thinking).toHaveValue("low");
-    await page.getByText("返回应用").click();
+    const model = page.locator("button.model");
+    const thinking = page.getByRole("slider", { name: "推理等级" });
+    await draft.fill("保留草稿");
+    await model.click();
+    await expect(thinking).toHaveAttribute("aria-valuetext", "高");
+    await expect(page.getByRole("button", { name: "恢复默认推理等级" })).toBeDisabled();
+    await thinking.press("ArrowLeft");
+    await expect(model).toContainText("低");
+    await page.keyboard.press("Escape");
+    await model.click();
+    await expect(thinking).toHaveAttribute("aria-valuetext", "低");
+    await page.getByRole("button",{name: "恢复默认推理等级"}).click();
+    await expect(model).toContainText("高");
+    await expect(page.getByRole("button", { name: "恢复默认推理等级" })).toBeDisabled();
+    await expect(draft).toHaveValue("保留草稿");
+    await page.keyboard.press("Escape");
     await draft.fill("写入纪要");
     await page.getByRole("button", { name: "发送" }).click();
     await expect(page.getByText("纪要已生成")).toBeVisible();
@@ -780,6 +787,7 @@ test("new session selectors and responsive layout in both themes", async ({ page
         s = await response.json();
       const first = {
         id: "demo1",
+        ...(running ? {levels: ["off", "medium", "high"], thinking: "medium"} : {}),
         api: "openai-responses",
         provider: long,
         model: "model-" + "x".repeat(120),
@@ -900,6 +908,10 @@ test("new session selectors and responsive layout in both themes", async ({ page
     await expect(tip).toBeVisible();
     await expect(tip).toContainText("正在生成回复");
     await expect(tip).toContainText("暂无上下文用量数据");
+    await model.click();
+    await expect(web.getByRole("slider")).toHaveAttribute("aria-valuetext", "中");
+    await expect(web.getByRole("button",{name: "切换模型", exact: true})).toBeDisabled();
+    await web.keyboard.press("Escape");
     await expect(tip).not.toContainText("%");
     await meter.press("Escape");
     await expect(tip).toBeHidden();
@@ -1032,6 +1044,7 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await button("设置").click();
     await expect(page.locator(".accountPanel")).toHaveCount(1);
     await expect(page.locator(".accountModel")).toHaveCount(2);
+    await expect(page.getByLabel(/推理等级/)).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("saved.png") });
     await button("管理模型").click();
     await expect(page.getByLabel("API Key")).toHaveCount(0);
@@ -1041,7 +1054,44 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await button("保存").click();
     await expect(picker).toBeVisible();
     await picker.click();
+    await expect(page.getByRole("slider")).toHaveCount(0);
+    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-flash" }).click();
+    await picker.click();
+    const slider = page.getByRole("slider", { name: "推理等级" });
+    await expect(slider).toBeVisible();
+    const box = (await slider.boundingBox())!;
+    const saves: string[] = [];
+    page.on("request", req => {
+      if (req.url().endsWith("/api/model")) saves.push(req.postDataJSON().thinking);
+    });
+    await page.mouse.move(box.x + box.width * 0.66, box.y + 14);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 3, box.y + 14, { steps: 10 });
+    await page.mouse.up();
+    await expect(picker).toContainText("低");
+    expect(saves).toEqual(["low"]);
+    await expect(page.locator(".effortMarks .selected")).toHaveText("低");
+    await expect(slider).toHaveAttribute("aria-valuetext", "低");
+    await page.locator(".choices:popover-open").screenshot({ path: testInfo.outputPath("effort.png") });
+    await button("切换模型").click();
     await expect(page.locator(".choices:popover-open button[aria-pressed]")).toHaveCount(3);
+    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-v4-pro" }).click();
+    await expect(picker).toContainText("高");
+    await picker.click();
+    await button("切换模型").click();
+    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-flash" }).click();
+    await expect(picker).toContainText("低");
+    await page.getByText(/色主题/).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.setViewportSize({width: 320, height: 540});
+    await picker.click();
+    await expect(slider).toBeInViewport({ ratio: 1 });
+    await page.screenshot({path:testInfo.outputPath("effort-narrow.png")});
+    const last = page.locator(".effortMarks span").last();
+    const mark = (await last.boundingBox())!;
+    await page.mouse.click(mark.x, mark.y + mark.height / 2);
+    await expect(slider).toHaveAttribute("aria-valuetext", await last.innerText());
+    await expect(picker).toContainText(await last.innerText());
   } finally {
     await app.close();
   }
@@ -1752,11 +1802,13 @@ test("coding review from CLI to desktop and web", async ({
     await selectRemote(desk);
     await desk.locator(".modelForm button[type=submit]").click();
     await expect(desk.locator('button.model[title*="仅本次"]')).toBeVisible();
-    await desk.getByRole("button", { name: "设置", exact: true }).click();
-    const thinking = desk.getByLabel("deepseek-flash 推理等级");
-    await thinking.selectOption("low");
-    await expect(thinking).toHaveValue("low");
-    await desk.getByText("返回应用").click();
+    const model = desk.locator("button.model");
+    await model.click();
+    const thinking = desk.getByRole("slider", { name: "推理等级" });
+    const track = (await thinking.boundingBox())!;
+    await thinking.click({position: { x: track.width / 3, y: 14 }});
+    await expect(model).toContainText("低");
+    await desk.keyboard.press("Escape");
     await app.evaluate((_, p) => (global.pick = p), project);
     await desk.locator("aside").getByText("打开项目").click();
     await expect(desk.locator("footer")).toContainText("AGENTS.md");

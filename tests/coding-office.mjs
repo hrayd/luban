@@ -127,7 +127,7 @@ pdf.write("无文字.pdf")
         },
       ],
     ],
-    "disabled",
+    "enabled",
     /Removed.*addendum/,
   );
   assert.match(office[1].text, /命中 1 行/);

@@ -779,7 +779,15 @@ function Desk() {
                 info={info}
                 selected={selected}
                 reselect={!!(v || chosen)}
-                busy={busy || !!v?.running}
+                busy={busy || offline}
+                running={!!v?.running}
+                change={(thinking) =>
+                  void act("model", {
+                    action: "thinking",
+                    id: selected?.id,
+                    thinking,
+                  })
+                }
                 select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
                 settings={settingsPage}
               />

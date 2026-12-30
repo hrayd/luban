@@ -148,9 +148,13 @@ test.each([
         expect(fields).toEqual(
           custom
             ? undefined
-            : trial === "C" || trial === "D"
-              ? candidate
-              : baseLevel,
+            : !trial
+              ? provider === "deepseek"
+                ? "high"
+                : candidate
+              : trial === "C" || trial === "D"
+                ? candidate
+                : baseLevel,
         );
         const declarations =
           request.tools ??
@@ -162,7 +166,7 @@ test.each([
             normal.tools ??
               normal.input.filter((v: any) => v.type === "additional_tools"),
           );
-        if (trial === "A") {
+        if (trial === "C") {
           for (const field of [
             "messages",
             "input",
@@ -198,11 +202,7 @@ test("restore actual levels and remove addendum in resumed office turn, then re-
   await done(next, id);
   next.start("again", "dummy", id, model, undefined, { trial: "D" });
   await done(next, id);
-  expect(bodies.map((b) => b.thinking.type)).toEqual([
-    "enabled",
-    "disabled",
-    "enabled",
-  ]);
+  expect(bodies.map((b) => b.reasoning_effort)).toEqual(["low", "high", "low"]);
   const system = bodies.map(
     (b) => b.messages.filter((m: any) => m.role === "system").at(-1).content,
   );
@@ -258,7 +258,7 @@ test("plan, read, no tools and explicit office skills stay scoped", async () => 
   }
 });
 
-test("queue inherits a single run, model switch resolves again and manual compaction stays at baseline", async () => {
+test("queue inherits a single run, model switch resolves again and manual compaction follows Pi", async () => {
   const { w } = fixture(),
     req: any[] = [];
   let release: () => void;
@@ -306,12 +306,12 @@ test("queue inherits a single run, model switch resolves again and manual compac
   });
   expect((await done(w, id)).error).toBeUndefined();
   expect(req.length).toBeGreaterThan(count);
-  for (const b of req.slice(count)) expect(b.thinking.type).toBe("disabled");
+  for (const b of req.slice(count)) expect(b.reasoning_effort).toBe("high");
   w.start("normal", "k", id, model, undefined, { connectionId: "one" });
   expect((await done(w, id)).error).toBeUndefined();
-  expect(req.at(-1).thinking.type).toBe("disabled");
+  expect(req.at(-1).reasoning_effort).toBe("high");
 });
-test("automatic compaction runs in the Coding turn; subsequent ordinary run is not upgraded", async () => {
+test("automatic compaction runs in the Coding turn; subsequent ordinary run follows Pi", async () => {
   const { w, open } = fixture(),
     req: any[] = [];
   vi.stubGlobal("fetch", async (_: string, opt: any) => {
@@ -339,7 +339,7 @@ test("automatic compaction runs in the Coding turn; subsequent ordinary run is n
   restored.start("office", "k", id);
   expect((await done(restored, id)).error).toBeUndefined();
   expect(JSON.stringify(req.at(-1))).toContain("fiction-summary");
-  expect(req.at(-1).thinking.type).toBe("disabled");
+  expect(req.at(-1).reasoning_effort).toBe("high");
 });
 
 test("Responses preserves optional office fields on the official endpoint only", async () => {
@@ -407,4 +407,54 @@ test("model choice applies to ordinary, skill and tool-free requests at run star
     ).toBe(level);
     expect(JSON.stringify(body)).not.toContain(marker);
   }
+});
+
+test("Pi default on a fresh run matches reset on a resumed session, including explicit off", async () => {
+  const { project } = fixture();
+  let raw = "";
+  const link = new Link("", async (value) => {
+    raw = value;
+    return true;
+  });
+  await link.configureOne("fake", model.id, { provider: model.provider });
+  const connectionId = link.status().id!;
+  const open = (source: Link) =>
+    new Work(
+      join(project, "private"),
+      join(project, "office"),
+      () => {},
+      source,
+    );
+  const w = open(link);
+  const requests: any[] = [];
+  vi.stubGlobal("fetch", async (_: string, opts: any) => {
+    requests.push(JSON.parse(opts.body));
+    return sse("ok");
+  });
+  const options = { connectionId };
+  const id = w.start("普通", "fake", undefined, model, undefined, options);
+  await done(w, id);
+  expect(link.status().thinkingOverridden).toBe(false);
+  expect(requests[0].reasoning_effort).toBe(link.status().thinking);
+  expect(await link.setThinking(connectionId, "off")).toBe("");
+  await done(w, w.start("明确关闭", "fake", id, model, undefined, options));
+  expect(requests[1].thinking.type).toBe("disabled");
+  const restored = new Link(raw, async () => true);
+  expect(restored.status().thinkingOverridden).toBe(true);
+  expect(restored.status().thinking).toBe("off");
+  expect(await restored.setThinking(connectionId, null)).toBe("");
+  const next = open(restored);
+  await done(
+    next,
+    next.start(
+      "/skill:weekly-report 周报",
+      "fake",
+      id,
+      model,
+      undefined,
+      options,
+    ),
+  );
+  expect(requests[2].reasoning_effort).toBe(requests[0].reasoning_effort);
+  expect(restored.status().thinkingOverridden).toBe(false);
 });

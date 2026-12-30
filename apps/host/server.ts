@@ -138,7 +138,7 @@ export async function listen(
       models?: ModelOption[];
       edit?: string;
       action?: "default" | "remove" | "thinking";
-      thinking?: ThinkingLevel;
+      thinking?: ThinkingLevel | null;
       id: string;
     };
   }>("/api/model", async (req, res) => {
