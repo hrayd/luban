@@ -237,7 +237,7 @@ test("plan, read, no tools and explicit office skills stay scoped", async () => 
     expect(prompt.includes(marker)).toBe(!disabled);
     expect(prompt).not.toContain("edits[].oldText");
     expect(body.tools?.map((t: any) => t.function.name) ?? []).toEqual(
-      disabled ? [] : ["read", "ls", "find", "grep", "office_read"],
+      disabled ? [] : ["read", "ls", "find", "grep", "office_read", ...("plan" in mode ? ["submit_plan"] : [])],
     );
     expect(body.thinking.type).toBe(disabled ? "disabled" : "enabled");
   }

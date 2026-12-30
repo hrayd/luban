@@ -75,8 +75,7 @@ export function CommandInput({
   workspace: ReactNode;
   children: ReactNode;
 }) {
-  const list = useRef<HTMLDivElement>(null),
-    dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [menu, show] = useState<Menu>(),
     [index, highlight] = useState(0),
     [visible, reveal] = useState(100),
@@ -120,7 +119,7 @@ export function CommandInput({
   useLayoutEffect(() => {
     const caret = pendingCaret.current;
     pendingCaret.current = undefined;
-    if (caret === undefined || dialog.current?.open) return;
+    if (caret === undefined) return;
     editor.current?.focus();
     editor.current?.setSelectionRange(caret, caret);
   });
@@ -144,12 +143,6 @@ export function CommandInput({
       end: field.selectionStart,
       query: "",
     });
-  }
-  function goal() {
-    const field = dialog.current!.querySelector("input")!;
-    field.value = mode.goal ?? "";
-    dialog.current!.showModal();
-    field.select();
   }
   async function quote(id: string) {
     wait(true);
@@ -196,20 +189,20 @@ export function CommandInput({
       },
     });
     add({
-      label: "设置目标",
+      label: mode.goal ? "退出目标" : "设置目标",
       hint: "/goal",
-      disabled: running,
-      icon: "edit",
+      disabled: running || busy,
+      icon: "goal",
       choose: () => {
         insert();
-        goal();
+        update({ ...mode, goal: !mode.goal });
       },
     });
     add({
       label: mode.plan ? "退出 Plan 模式" : "进入 Plan 模式",
       hint: "/plan · 计划",
       disabled: running,
-      icon: "menu",
+      icon: "plan",
       choose: () => {
         insert();
         update({ ...mode, plan: !mode.plan });
@@ -354,61 +347,15 @@ export function CommandInput({
   }, [menu, index, selectedIndex]);
   return (
     <>
-      {(mode.plan ||
-        mode.goal ||
-        (mode.permission && mode.permission !== "standard")) && (
-        <div className="modeTags">
-          {mode.plan && (
-            <button
-              disabled={running}
-              onClick={() => update({ ...mode, plan: false })}
-            >
-              Plan ×
-            </button>
-          )}
-          {mode.permission && mode.permission !== "standard" && (
-            <button disabled={running} onClick={() => virtual("permissions")}>
-              {mode.permission === "read" ? "只读" : "关闭工具"}
-            </button>
-          )}
-          {mode.goal && (
-            <button disabled={running} title={mode.goal} onClick={goal}>
-              目标 · {mode.goal}
-            </button>
-          )}
-        </div>
-      )}
-      <dialog
-        className="sessionDialog"
-        ref={dialog}
-        onClose={() => editor.current?.focus()}
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            update({
-              ...mode,
-              goal: dialog.current!.querySelector("input")!.value.trim(),
-            });
-            dialog.current!.close();
-          }}
+      {mode.permission && mode.permission !== "standard" && (
+        <button
+          className="permissionTag"
+          disabled={running}
+          onClick={() => virtual("permissions")}
         >
-          <h2>设置目标</h2>
-          <input
-            aria-label="会话目标"
-            maxLength={1000}
-            placeholder="本端会话目标，留空清除"
-          />
-          <div>
-            <button type="button" onClick={() => dialog.current!.close()}>
-              取消
-            </button>
-            <button className="primary" type="submit">
-              保存
-            </button>
-          </div>
-        </form>
-      </dialog>
+          {mode.permission === "read" ? "只读" : "关闭工具"}
+        </button>
+      )}
       <div
         className={"commandList" + (kind === "@" ? " referenceList" : "")}
         onScroll={(e) => {
@@ -497,130 +444,151 @@ export function CommandInput({
           <p>没有匹配项</p>
         ) : null}
       </div>
-      <textarea
-        ref={editor}
-        aria-controls={menu ? "commands" : undefined}
-        aria-activedescendant={active ? "command-" + selectedIndex : undefined}
-        onBlur={() => {
-          if (!loading) open();
-        }}
-        onClick={() => open()}
-        onKeyDown={(e) => {
-          if (
-            e.nativeEvent.isComposing ||
-            e.nativeEvent.keyCode === 229 ||
-            e.shiftKey
-          )
-            return;
-          if (menu) {
-            if (e.key === "Escape") {
-              if (menu.virtual || kind === "models" || kind === "permissions")
-                insert();
+      <div className="draftLine">
+        {mode.plan && (
+          <button
+            className="planMarker"
+            title="退出 Plan 模式"
+            aria-label="退出 Plan 模式"
+            disabled={running}
+            onClick={() => {
+              update({ ...mode, plan: false });
+              editor.current?.focus();
+            }}
+          >
+            <Icon name="plan" />
+            Plan
+          </button>
+        )}
+        <textarea
+          ref={editor}
+          aria-controls={menu ? "commands" : undefined}
+          aria-activedescendant={
+            active ? "command-" + selectedIndex : undefined
+          }
+          onBlur={() => {
+            if (!loading) open();
+          }}
+          onClick={() => open()}
+          onKeyDown={(e) => {
+            if (
+              e.nativeEvent.isComposing ||
+              e.nativeEvent.keyCode === 229 ||
+              e.shiftKey
+            )
+              return;
+            if (menu) {
+              if (e.key === "Escape") {
+                if (menu.virtual || kind === "models" || kind === "permissions")
+                  insert();
+                e.preventDefault();
+                open();
+                return;
+              }
+              if (kind === "@" && !loading) {
+                if (
+                  (e.key === "ArrowRight" || e.key === "Tab") &&
+                  active?.browse
+                ) {
+                  e.preventDefault();
+                  active.browse();
+                  return;
+                }
+                if (e.key === "ArrowLeft" && refs.prefix) {
+                  e.preventDefault();
+                  up();
+                  return;
+                }
+              }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                if (choices.length)
+                  highlight(
+                    (index +
+                      (e.key === "ArrowDown" ? 1 : -1) +
+                      choices.length) %
+                      choices.length,
+                  );
+                return;
+              }
+              if (e.key === "Enter" || e.key === " ") {
+                if (active || e.key === "Enter") {
+                  e.preventDefault();
+                  if (!e.repeat && !loading) active?.choose();
+                  return;
+                }
+                open();
+                return;
+              }
+              if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
+                open();
+            }
+            if (e.key === "Enter" && !running) {
               e.preventDefault();
-              open();
-              return;
+              if (!e.repeat) send();
             }
-            if (kind === "@" && !loading) {
-              if (
-                (e.key === "ArrowRight" || e.key === "Tab") &&
-                active?.browse
-              ) {
-                e.preventDefault();
-                active.browse();
-                return;
-              }
-              if (e.key === "ArrowLeft" && refs.prefix) {
-                e.preventDefault();
-                up();
-                return;
-              }
-            }
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          }}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.length) {
               e.preventDefault();
-              if (choices.length)
-                highlight(
-                  (index + (e.key === "ArrowDown" ? 1 : -1) + choices.length) %
-                    choices.length,
-                );
+              paste(files);
+            }
+          }}
+          readOnly={loading}
+          disabled={busy}
+          placeholder="输入要求或粘贴材料…"
+          value={value}
+          onChange={(e) => {
+            const text = e.target.value,
+              end = e.target.selectionStart,
+              before = text.slice(0, end);
+            change(text);
+            if (
+              menu &&
+              menu.kind !== "/" &&
+              menu.kind !== "@" &&
+              end >= menu.start &&
+              !/\s/.test(before.slice(menu.start))
+            ) {
+              open({ ...menu, end, query: before.slice(menu.start) });
               return;
             }
-            if (e.key === "Enter" || e.key === " ") {
-              if (active || e.key === "Enter") {
-                e.preventDefault();
-                if (!e.repeat && !loading) active?.choose();
-                return;
-              }
-              open();
+            // An expanded directory can contain whitespace or another @.
+            if (
+              kind === "@" &&
+              menu &&
+              refs.prefix &&
+              before.slice(menu.start + 1).startsWith(refs.prefix) &&
+              /[@＠]/.test(before[menu.start]) &&
+              !/\s/.test(before.slice(menu.start + 1 + refs.prefix.length))
+            ) {
+              open({ ...menu, end, query: before.slice(menu.start + 1) });
               return;
             }
-            if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
-              open();
-          }
-          if (e.key === "Enter" && !running) {
-            e.preventDefault();
-            if (!e.repeat) send();
-          }
-        }}
-        onPaste={(e) => {
-          const files = Array.from(e.clipboardData.files);
-          if (files.length) {
-            e.preventDefault();
-            paste(files);
-          }
-        }}
-        readOnly={loading}
-        disabled={busy}
-        placeholder="输入要求或粘贴材料…"
-        value={value}
-        onChange={(e) => {
-          const text = e.target.value,
-            end = e.target.selectionStart,
-            before = text.slice(0, end);
-          change(text);
-          if (
-            menu &&
-            menu.kind !== "/" &&
-            menu.kind !== "@" &&
-            end >= menu.start &&
-            !/\s/.test(before.slice(menu.start))
-          ) {
-            open({ ...menu, end, query: before.slice(menu.start) });
-            return;
-          }
-          // An expanded directory can contain whitespace or another @.
-          if (
-            kind === "@" &&
-            menu &&
-            refs.prefix &&
-            before.slice(menu.start + 1).startsWith(refs.prefix) &&
-            /[@＠]/.test(before[menu.start]) &&
-            !/\s/.test(before.slice(menu.start + 1 + refs.prefix.length))
-          ) {
-            open({ ...menu, end, query: before.slice(menu.start + 1) });
-            return;
-          }
-          const match =
-            /(?:^|[\s\p{Script=Han}，。！？：、（])([@＠][^\s@＠]*|\/[^\s/@＠]*)$/u.exec(
-              before,
-            );
-          if (match) {
-            open({
-              kind: match[1][0] === "/" ? "/" : "@",
-              start: end - match[1].length,
-              end,
-              query: match[1].slice(1),
-            });
-            return;
-          }
-          if (
-            menu?.virtual &&
-            end >= menu.start &&
-            !/\s/.test(before.slice(menu.start))
-          )
-            open({ ...menu, end, query: before.slice(menu.start) });
-          else open();
-        }}
-      />
+            const match =
+              /(?:^|[\s\p{Script=Han}，。！？：、（])([@＠][^\s@＠]*|\/[^\s/@＠]*)$/u.exec(
+                before,
+              );
+            if (match) {
+              open({
+                kind: match[1][0] === "/" ? "/" : "@",
+                start: end - match[1].length,
+                end,
+                query: match[1].slice(1),
+              });
+              return;
+            }
+            if (
+              menu?.virtual &&
+              end >= menu.start &&
+              !/\s/.test(before.slice(menu.start))
+            )
+              open({ ...menu, end, query: before.slice(menu.start) });
+            else open();
+          }}
+        />
+      </div>
       <div className="toolbar">
         <button
           disabled={disabled || loading}
@@ -638,6 +606,20 @@ export function CommandInput({
           </span>
         </button>
         {workspace}
+        {mode.goal && (
+          <button
+            className="goalMarker"
+            disabled={running || busy}
+            title="退出目标"
+            onClick={() => {
+              update({ ...mode, goal: false });
+              editor.current?.focus();
+            }}
+          >
+            <Icon name="goal" />
+            目标
+          </button>
+        )}
         {children}
       </div>
     </>

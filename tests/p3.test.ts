@@ -1,4 +1,4 @@
-import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { completeSimple, getModel } from "@earendil-works/pi-ai/compat";
 import { afterEach, test, expect, vi } from "vitest";
 import { Link, model } from "../apps/host/connection.js";
 import { Work } from "../apps/host/work.js";
@@ -33,6 +33,61 @@ function events(...events: object[]) {
     { headers: { "Content-Type": "text/event-stream" } },
   );
 }
+function okResponse(api: string) {
+  if (api === "openai-completions") return answer("OK");
+  if (api === "google-generative-ai")
+    return events({
+      candidates: [
+        {
+          content: { role: "model", parts: [{ text: "OK" }] },
+          finishReason: "STOP",
+        },
+      ],
+    });
+  if (api === "anthropic-messages")
+    return events(
+      {
+        type: "message_start",
+        message: { id: "1", usage: { input_tokens: 1, output_tokens: 0 } },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: "OK" },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+        usage: { output_tokens: 1 },
+      },
+      { type: "message_stop" },
+    );
+  const item = {
+    type: "message",
+    role: "assistant",
+    id: "msg_1",
+    content: [{ type: "output_text", text: "OK", annotations: [] }],
+  };
+  return events(
+    { type: "response.output_item.added", item: { ...item, content: [] } },
+    {
+      type: "response.content_part.added",
+      part: { type: "output_text", text: "" },
+    },
+    { type: "response.output_text.delta", delta: "OK" },
+    { type: "response.output_item.done", item },
+    {
+      type: "response.completed",
+      response: { id: "r1", status: "completed", output: [item] },
+    },
+  );
+}
 test("Pi serializes the four custom protocols with literal credentials", async () => {
   const link = new Link("", async () => true);
   for (const [api, path] of [
@@ -41,61 +96,8 @@ test("Pi serializes the four custom protocols with literal credentials", async (
     ["anthropic-messages", "messages"],
     ["google-generative-ai", "streamgeneratecontent"],
   ]) {
-    const mock = vi.fn(async () => {
-      if (api === "openai-completions") return answer("OK");
-      if (api === "google-generative-ai")
-        return events({
-          candidates: [
-            {
-              content: { role: "model", parts: [{ text: "OK" }] },
-              finishReason: "STOP",
-            },
-          ],
-        });
-      if (api === "anthropic-messages")
-        return events(
-          {
-            type: "message_start",
-            message: { id: "1", usage: { input_tokens: 1, output_tokens: 0 } },
-          },
-          {
-            type: "content_block_start",
-            index: 0,
-            content_block: { type: "text", text: "" },
-          },
-          {
-            type: "content_block_delta",
-            index: 0,
-            delta: { type: "text_delta", text: "OK" },
-          },
-          { type: "content_block_stop", index: 0 },
-          {
-            type: "message_delta",
-            delta: { stop_reason: "end_turn" },
-            usage: { output_tokens: 1 },
-          },
-          { type: "message_stop" },
-        );
-      const item = {
-        type: "message",
-        role: "assistant",
-        id: "msg_1",
-        content: [{ type: "output_text", text: "OK", annotations: [] }],
-      };
-      return events(
-        { type: "response.output_item.added", item: { ...item, content: [] } },
-        {
-          type: "response.content_part.added",
-          part: { type: "output_text", text: "" },
-        },
-        { type: "response.output_text.delta", delta: "OK" },
-        { type: "response.output_item.done", item },
-        {
-          type: "response.completed",
-          response: { id: "r1", status: "completed", output: [item] },
-        },
-      );
-    });
+    const mock = vi.fn(async () => okResponse(api));
+
     vi.stubGlobal("fetch", mock);
     const result = await link.configureOne("fake-secret", "demo", {
       name: "演练",
@@ -422,4 +424,87 @@ test("Pi automatically compacts a full context, and the following turn can use t
   w.start("resume", "demo", id);
   await done(w, id);
   expect(requests.at(-1)?.includes("auto-summary")).toBe(true);
+});
+function planResponse(api: string) {
+  const name = "submit_plan",
+    args = { plan: "保留报告原件" },
+    json = JSON.stringify(args);
+  if (api === "openai-completions") return answer("", args, name);
+  if (api === "google-generative-ai")
+    return events({
+      candidates: [
+        {
+          content: { role: "model", parts: [{ functionCall: { name, args } }] },
+          finishReason: "STOP",
+        },
+      ],
+    });
+  if (api === "anthropic-messages")
+    return events(
+      {
+        type: "message_start",
+        message: { id: "1", usage: { input_tokens: 1, output_tokens: 0 } },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "tool_use", name, id: "tool1", input: {} },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: json },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "tool_use" },
+        usage: { output_tokens: 1 },
+      },
+      { type: "message_stop" },
+    );
+  const item = {
+    type: "function_call",
+    name,
+    arguments: json,
+    id: "fc_1",
+    call_id: "call_1",
+  };
+  return events(
+    { type: "response.output_item.added", item: { ...item, arguments: "" } },
+    { type: "response.function_call_arguments.delta", delta: json },
+    { type: "response.output_item.done", item },
+    {
+      type: "response.completed",
+      response: { id: "r1", status: "completed", output: [item] },
+    },
+  );
+}
+test.each([
+  model,
+  getModel("openai", "gpt-6-luna"),
+  getModel("anthropic", "claude-sonnet-4-6"),
+  getModel("google", "gemini-2.5-pro"),
+])("PG38 $api discussion, plan, approval", async (m) => {
+  const w = setup();
+  const steps = [okResponse(m.api), planResponse(m.api), okResponse(m.api)];
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (_, init) => {
+    requests.push(init.body);
+    return steps.shift() ?? new Response("unexpected", { status: 400 });
+  });
+  const options = { mode: { plan: true } };
+  const id = w.start("先澄清", "fake", undefined, m, undefined, options);
+  expect((await done(w, id)).planId).toBeUndefined();
+  expect(requests).toHaveLength(1);
+  w.start("保留", "fake", id, m, undefined, options);
+  const v = await done(w, id);
+  expect(v.planId).toBeTruthy();
+  expect(v.messages.at(-1).text).toBe("保留报告原件");
+  expect(requests).toHaveLength(2);
+  w.start("", "fake", id, m, undefined, { executePlan: v.planId });
+  expect((await done(w, id)).messages.at(-1).text).toBe("OK");
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toContain("保留报告原件");
+  await w.shutdown();
 });

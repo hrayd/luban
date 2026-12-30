@@ -92,6 +92,7 @@ function commandTargets(cwd: string, command: string) {
 type Decision = "allowed" | "refused" | "timeout" | "cancelled" | "stopped";
 type CommandAttempt = { id: string; started: boolean; reason?: string };
 export class Review {
+  refusal?: string;
   pending?: Pending;
   private settle?: (decision: Decision) => void;
   private denied = new Set<string>();
@@ -213,6 +214,7 @@ export class Review {
         cancelled: "已取消",
         stopped: "已停止",
       }[decision];
+      if (decision !== "stopped") this.refusal = reason;
       throw Error(reason + "，未执行。禁止重试同一操作。");
     }
     if (this.closed || signal?.aborted) throw Error("已停止，未执行");

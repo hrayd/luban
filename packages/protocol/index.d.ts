@@ -47,6 +47,10 @@ export type Pending = {
   reason: string;
 };
 export type View = Entry & {
+  goalId?: string;
+  planning?: boolean;
+  permission?: ComposerMode["permission"];
+  planId?: string;
   projectNote?: string;
   unavailable: boolean;
   messages: Line[];
@@ -135,7 +139,8 @@ export type MaterialResult = {
 export type ComposerMode = {
   plan?: boolean;
   permission?: "standard" | "read" | "none";
-  goal?: string;
+  goal?: boolean;
+  goalId?: string;
 };
 
 export type ProjectItem = { path: string; directory: boolean };

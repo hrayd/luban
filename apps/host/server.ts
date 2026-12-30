@@ -296,6 +296,14 @@ export async function listen(
       return {};
     },
   );
+  api.post<{ Body: { id: string; goalId: string } }>(
+    "/api/exit-goal",
+    async ({ body }) => {
+      if (!work) throw Error();
+      work.exitGoal(body.id, body.goalId);
+      return {};
+    },
+  );
   api.post<{ Body: { desktop?: boolean } }>(
     "/api/dismiss-web-tip",
     async ({ body }) => {
@@ -381,6 +389,8 @@ export async function listen(
       id?: string;
       preview?: string;
       mode?: ComposerMode;
+      materials?: string[];
+      executePlan?: string;
       receipt?: string;
       project?: string;
       parent?: string;
@@ -418,6 +428,8 @@ export async function listen(
         connectionId: target.id,
         allowTools: target.config.tools,
         mode: body.mode,
+        materials: body.materials,
+        executePlan: body.executePlan,
         compact: body.compact,
         images: body.images,
       },

@@ -35,24 +35,26 @@ Luban 以 Pi 为基础。**相同需求优先保留 Pi 默认行为，其次用�
 | 编号与入口 | Pi → Luban | 理由、代价与复核条件 | 检查 |
 | --- | --- | --- | --- |
 | P01 [主提示](../apps/host/system-prompt.ts) | 默认编程身份、工具摘要、规则、Pi 文档段 → Luban 自定义主提示。工具声明、项目上下文、技能展开及配置更新仍交由 Pi 组装 | [复核](research/Pi-系统提示替换复评.md)。保留办公格式、原件与授权规则，代价是缺少默认编程指导。若 Pi 公开接口能独立调整身份与办公边界，再缩小替换范围 | system-prompt、coding-office、coding-quality |
-| P02 [运行](../apps/host/work.ts) | 通用提示 → 按实际工具、Plan、项目约定与目标生成本轮规则，已展开技能不能扩大权限 | 保留。避免只读或无工具时仍要求写入。需与工具名称同步，实际授权由工具层执行。原生支持等效权限提示时去重 | system-prompt、project-trust、office-skills |
-| P03 运行、技能 | 默认发现全局和项目资源 → 自定义 ResourceLoader，扩展、提示模板、主题列表为空，不自动加载外部系统提示 | 保留。避免执行未信任扩展或携带无关指令。第三方扩展、个人快捷模板不可直接沿用。出现可控的分项授权后复核 | work、office-skills，检查外部资源未注入 |
+| P02 [运行](../apps/host/work.ts) | 通用提示 → 按实际工具、Plan、项目约定与目标生成本轮规则，Plan 按需探索、澄清后整份修订，按可用工具选择提交方式，目标原文保留用户角色，要求复用有效验证，已展开技能不能扩大权限 | 保留。避免只读或无工具时仍要求写入。需与工具名称同步，实际授权由工具层执行。原生支持等效权限提示时去重 | system-prompt、project-trust、office-skills |
+| P03 运行、技能 | 默认发现全局和项目资源 → 自定义 ResourceLoader，仅 Goal 执行或目标上下文恢复、清理时提供内存扩展，按步骤读取当前绑定以应对运行内压缩，外部扩展、提示模板、主题列表为空，不自动加载外部系统提示 | 保留。避免执行未信任扩展或携带无关指令。第三方扩展、个人快捷模板不可直接沿用。出现可控的分项授权后复核 | work、office-skills，检查外部资源未注入 |
 | P04 技能、工具 | 默认技能发现 → loadSkills 关闭默认扫描，仅加载四项内置技能和应用技能目录。按技能开放工作区外必要资源读取 | 保留。让办公技能可复现并限制越界读取。未自动使用项目技能。可信范围可由 SDK 表达时减少封装 | office-skills、tools |
 | P05 项目约定、运行 | Pi 可沿祖先及全局目录发现规则 → 仅信任项目根 AGENTS.md，检查路径、链接、编码和 32 KiB 上限，关闭工具和手动压缩不新加载 | 保留。用户只授权当前项目。会错过父目录约定，且历史中已发送内容仍存在。原生支持相同发现边界时替换 | coding、project-trust，重开及规则变化 |
 | T01 工具、运行 | Pi 默认 read/bash/edit/write → 加入原生 ls/find/grep，Windows 选 PowerShell，按权限筛选实际清单 | 保留。只读检索无需 Shell，Plan 禁写且禁命令。增加工具声明成本。Pi 默认覆盖相同场景后去重 | tools、coding-policy、app.spec |
 | T02 工具、随包资源 | 默认系统环境与工具查找 → 非 Windows 指定 /bin/bash，关闭会话环境暴露，随包固定 rg/fd 并检查可执行性 | 保留。干净账号也要可用并减少环境泄露。固定 Shell 有兼容代价。平台范围或上游分发变化时复核 | tools、整包二进制探针 |
 | T03 工具 | 原生执行前加目录与链接检查、敏感写入和命令确认、拒绝记录、120 秒确认超时及目标复检 | 保留。防止越界与确认后换目标。增加确认成本，命令风险识别不等同于系统沙箱。只能以等效保护替换 | tools、project-trust、app.spec 双端审批 |
 | T04 办公工具 | 原生工具之外增加 office_read / office_write、独立 worker、输入输出限制、另存和防覆盖 | 保留。二进制办公材料需结构化处理和原件保护。增加依赖与工具参数。出现等效原生工具时按文件回读标准替换 | office、office-skills、coding-office |
+| T06 [目标](../apps/host/goal.ts)、[运行](../apps/host/work.ts) | Pi 无内置目标检查 → 仅有工具的 Goal 执行增加 finish_goal（仅状态与答复）、完成规则与结束前检查。沿用 SDK 终止批次和续作。按 Pi 成功结果检查 Office 输出可用性与写后 office_read 回读，普通文件由执行模型核验 | 保留。避免遗漏工作和固定审核请求，需维护工具结果、预算及队列顺序。上游提供等效目标与证据检查时移除 | goal-pi、goal、system-prompt |
+| T07 [规划](../apps/host/intent.ts)、[运行](../apps/host/work.ts) | Pi 无内置计划提交。Plan 在只读工具之外注册 submit_plan，单独提交 Markdown 并用 terminate 结束规划，连续三次无效提交停止，禁用工具时沿用末行标记 | 保留。避免依赖正文格式，需维护批次、历史兼容与确认边界。Pi 提供等效非阻塞计划提交后移除 | goal-pi、goal、system-prompt、app.spec |
 | T05 [实验策略](../apps/host/coding-policy.ts) | 历史 A–D 组可指定推理或追加工具指引。[提示对照](../tests/coding-quality.mjs)沿用 Pi 推理默认值，仅测试进程可切旧提示或追加可用文本工具的原生指导 | 临时。将推理与提示效果分开验证。需维护旧提示夹具，停止对照时移除，正式客户端无实验开关 | coding-policy、system-prompt、coding-quality、server 参数白名单 |
 
 ## 3. 会话、呈现与交付
 
 | 编号与入口 | Pi → Luban | 理由、代价与复核条件 | 检查 |
 | --- | --- | --- | --- |
-| S01 [运行](../apps/host/work.ts)、[目录](../apps/host/folders.ts) | Pi 会话文件 → 私有 SessionManager 目录，另存工作区、历史索引和占用状态，重开检查绑定 | 保留。多端复用同一运行，避免重叠目录并发写入。承担索引恢复成本。上游支持相同绑定再合并 | work、host、upgrade |
-| S02 [服务](../apps/host/server.ts)、[运行](../apps/host/work.ts)、[CLI](../apps/host/cli.ts) | SDK 调用 → Host 统一提交、回执及停止，按运行标识验证 steer / followUp，停止清理未消费补充 | 保留。避免断线重发及把迟到输入交给另一轮。独立终端命令未全量映射。原生有等效跨端生命周期再复核 | host、p3、app.spec |
+| S01 [运行](../apps/host/work.ts)、[目录](../apps/host/folders.ts) | Pi 会话文件 → 私有 SessionManager 目录，custom 条目记录目标版本、计划确认与终止结果引用，另存工作区、历史索引和占用状态，重开检查绑定 | 保留。多端复用同一运行，避免重叠目录并发写入。承担索引恢复成本。上游支持相同绑定再合并 | work、host、upgrade |
+| S02 [服务](../apps/host/server.ts)、[运行](../apps/host/work.ts)、[CLI](../apps/host/cli.ts) | SDK 调用 → Host 统一提交、计划原文绑定、回执及停止，按运行标识验证 steer / followUp，停止清理未消费补充 | 保留。避免断线重发及把迟到输入交给另一轮。独立终端命令未全量映射。原生有等效跨端生命周期再复核 | host、p3、app.spec |
 | S03 [Git 检查](../apps/host/git-status.ts)、[核对](../apps/host/run-review.ts) | 工具结果增加审批、退出码和截断信息，沿用 Pi custom 条目保存运行核对和有过程的任务用时，纯计时条目不附 Git 快照 | 保留。区分原有修改和本次动作，避免把无关修改归给模型。额外 Git 检查可能不完整，计时增加会话条目。上游支持同等归因和计时后去重 | coding、work、app.spec |
-| S04 [运行](../apps/host/work.ts)、[界面](../apps/web/main.tsx) | Pi 消息投影为正文、图片标记和工具结果，隐藏思考块。图形界面正常完成后每轮用一个入口折叠明确标记的 commentary、所有工具详情和已处理审批。保留未标记正文、文件成果、差异和核对入口。缺失用量或价格时隐藏不可靠统计 | 保留。减少过程占屏并避免虚假零费用。单次失败需展开查看，签名格式需随 Pi 核对，旧记录用时为估算。上游提供同等分组和显示能力时复核 | work、outcome、app.spec |
+| S04 [运行](../apps/host/work.ts)、[界面](../apps/web/main.tsx) | Pi 消息投影为正文、图片标记和工具结果，已绑定的 submit_plan 和 finish_goal 仅展示一次计划或最终答复，隐藏计划标记和续作提醒，隐藏思考块。图形界面正常完成后每轮用一个入口折叠明确标记的 commentary、所有工具详情和已处理审批。保留未标记正文、文件成果、差异和核对入口。缺失用量或价格时隐藏不可靠统计 | 保留。减少过程占屏并避免虚假零费用。单次失败需展开查看，签名格式需随 Pi 核对，旧记录用时为估算。上游提供同等分组和显示能力时复核 | work、outcome、app.spec |
 
 ## 4. 已恢复和继续沿用
 

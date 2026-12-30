@@ -310,7 +310,7 @@ test("composer restrictions reach Pi and protect files", async () => {
   const data = mkdtempSync(join(tmpdir(), "luban-mode-"));
   const work = new Work(data, join(data, "sample"), () => {});
   for (const mode of [
-    { plan: true, goal: "核对清单" },
+    { plan: true, goal: true },
     { permission: "read" },
     { permission: "none" },
   ] as const) {
@@ -328,13 +328,20 @@ test("composer restrictions reach Pi and protect files", async () => {
       timeout: 4000,
     });
     const body = JSON.parse(fetcher.mock.calls[0][1].body);
-    if ("plan" in mode) expect(JSON.stringify(body)).toMatch(/Plan.*核对清单/);
+    if ("plan" in mode) expect(JSON.stringify(body)).toMatch(/Plan.*整理/);
     expect(
       (body.tools ?? []).map((t: any) => t.name ?? t.function.name).sort(),
     ).toEqual(
       "permission" in mode && mode.permission === "none"
         ? []
-        : ["find", "grep", "ls", "office_read", "read"],
+        : [
+            "find",
+            "grep",
+            "ls",
+            "office_read",
+            "read",
+            ...("plan" in mode ? ["submit_plan"] : []),
+          ],
     );
     expect(existsSync(join(work.view(id).cwd, "blocked.md"))).toBe(false);
   }

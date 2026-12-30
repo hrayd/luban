@@ -577,7 +577,8 @@ test("composer follows the bottom, preserves reading position and sends only vis
     await expect(article).toContainText("最新回复");
     await expect.poll(gap).toBeLessThan(2);
     await expect(page.locator(".attachment")).toHaveCount(0);
-    expect(sent.text).toBe("继续整理\n材料：" + long);
+    expect(sent.text).toBe("继续整理");
+    expect(sent.materials).toEqual([long]);
     expect(sent.images).toEqual([
       readFileSync(original), readFileSync(second),
       Buffer.concat([readFileSync(original), Buffer.from("第四张.png")]),
@@ -606,6 +607,10 @@ test("Web reload restores separate drafts, project and large picture in this tab
     await page.getByText("打开项目", { exact: true }).click();
     await expect(workspace).toHaveAttribute("title", project);
     await expect(editor).toHaveValue("");
+    await editor.fill("/goal");
+    await editor.press("Enter");
+    await expect(page.locator(".goalMarker")).toBeVisible();
+    await expect(page.getByRole("button", {name:"发送", exact:true})).toBeDisabled();
     await editor.fill("项目草稿\n第二行");
     // Reload again while the first document is still connecting.
     await page.route("**/api/state", (route) => route.abort(), { times: 1 });
@@ -614,6 +619,7 @@ test("Web reload restores separate drafts, project and large picture in this tab
     await page.reload();
     await expect(workspace).toHaveAttribute("title", project);
     await expect(editor).toHaveValue("项目草稿\n第二行");
+    await expect(page.locator(".goalMarker")).toBeVisible();
     const image = join(dir, "large.png");
     writeFileSync(image, Buffer.concat([readFileSync("tests/fixtures/inventory.png"), Buffer.alloc(5 * 1024 * 1024)]));
     await chooseMaterial(app, page, [image, realpathSync("tests/fixtures/inventory.png")]);
@@ -631,6 +637,7 @@ test("Web reload restores separate drafts, project and large picture in this tab
     await expect(editor).toHaveValue("");
     await expect(page.getByRole("button", { name: "移除图片" })).toHaveCount(0);
     await page.getByText("新建会话", { exact: true }).click();
+    await expect(page.locator(".goalMarker")).toHaveCount(0);
     await expect(editor).toHaveValue("默认草稿");
     const other = await context.newPage();
     await other.goto(await browserTicket(app));
@@ -679,6 +686,15 @@ test("Web reload reconciles an accepted send without replaying its draft", async
       await held;
       await route.abort();
     });
+    await page.route("**/api/send", route=>route.fulfill({status:400,json:{error:"未受理"}}),{times:1});
+    await editor.fill("/goal");
+    await editor.press("Enter");
+    await editor.fill("虚构会议");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(editor).toBeEnabled();
+    await expect(editor).toHaveValue("虚构会议");
+    await expect(page.locator(".goalMarker")).toBeVisible();
+    await page.locator(".goalMarker").click();
     await editor.fill("虚构会议");
     await page.getByRole("button", { name: "发送" }).click();
     await expect.poll(() => sent).toBe(1);
@@ -1602,13 +1618,18 @@ test("composer commands and references", async ({ page }, info) => {
     await desk.screenshot({ path: info.outputPath("commands.png") });
     await input.press("ArrowDown");
     await input.press("Enter");
-    await desk.getByLabel("会话目标").fill("虚构目标");
-    await desk.getByRole("dialog").getByText("保存").click();
-    await expect(desk.locator(".modeTags")).toContainText("虚构目标");
+    await expect(input).toBeFocused();
+    await expect(desk.getByRole("dialog")).toHaveCount(0);
+    const goalButton = desk
+      .locator(".toolbar")
+      .getByRole("button", { name: "目标", exact: true });
+    await expect(goalButton).toHaveText("目标");
+    await expect(input).toHaveValue("");
     await input.fill("起草 /plan");
     await input.press("Space");
     await expect(input).toHaveValue("起草 ");
-    await expect(desk.locator(".modeTags")).toContainText("Plan");
+    const planButton = desk.getByRole("button", { name: "退出 Plan 模式" });
+    await expect(planButton).toHaveText("Plan");
     await desk.getByLabel("材料与指令", { exact: true }).click();
     await expect(list).toContainText("退出 Plan");
     await input.pressSequentially("权限");
@@ -1617,13 +1638,28 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(list.locator("p")).toHaveCount(0);
     await input.press("ArrowDown");
     await input.press("Space");
-    await expect(desk.locator(".modeTags")).toContainText("只读");
+    await expect(desk.locator(".permissionTag")).toHaveText("只读");
+    await desk
+      .locator(".composer")
+      .screenshot({ path: info.outputPath("modes.png") });
+    await planButton.click();
+    await expect(planButton).toHaveCount(0);
+    await goalButton.click();
+    await expect(input).toBeFocused();
+    await expect(goalButton).toHaveCount(0);
     await expect(input).toHaveValue("起草 ");
     await input.fill("/file");
     const original = join(dir, "会议 记录.md");
     writeFileSync(original, "虚构");
     await app.evaluate((_, path) => (global.pick = path), original);
     await input.press("Enter");
+    await input.fill("整理材料 /goal");
+    await input.press("Enter");
+    await expect(input).toHaveValue("整理材料 ");
+    await expect(goalButton).toBeVisible();
+    await goalButton.click();
+    await expect(input).toHaveValue("整理材料 ");
+    await input.clear();
     await expect(desk.locator(".excerpt")).toHaveText("虚构");
     await expect(input).toHaveValue("");
     await desk.getByRole("button", { name: "打开 会议 记录.md" }).click();
@@ -1746,6 +1782,17 @@ test("composer commands and references", async ({ page }, info) => {
     await web.pressSequentially("beta");
     await web.press("Space");
     await expect(page.locator(".modelSlot")).toContainText("beta");
+    await web.fill("/goal");
+    await web.press("Enter");
+    await web.fill("/plan");
+    await web.press("Enter");
+    await expect(page.locator(".goalMarker")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".planMarker")).toBeVisible();
+    await page.locator(".composer").screenshot({ path: info.outputPath("compact-modes.png") });
+    expect(await page.locator(".toolbar").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.locator(".planMarker").click();
+    await page.locator(".goalMarker").click();
+    await web.focus();
     await web.fill("@");
     await expect(page.getByRole("listbox")).toContainText("docs/");
     await expect(page.getByRole("listbox")).toContainText("过去的会议");
@@ -2406,6 +2453,65 @@ test("Web development and desktop share projects and one Host per profile", asyn
     const desk = await window;
     await expect(desk.locator("aside")).toContainText("shared-project");
     expect(new URL(desk.url()).origin).toBe(new URL(url).origin);
+  } finally {
+    await app.close();
+  }
+});
+
+test("PG20 PG37 Plan Goal across desktop and web", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-plan-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desk = await app.firstWindow();
+    await desk.getByText("连接模型").click();
+    await desk.getByLabel("API Key").fill("controlled-only");
+    await selectRemote(desk);
+    await desk.locator(".modelForm button[type=submit]").click();
+    const editor = desk.locator("textarea");
+    for (const cmd of ["/goal", "/plan"]) {
+      await editor.fill(cmd);
+      await editor.press("Enter");
+    }
+    await editor.fill("pg-integration 汇总");
+    await editor.press("Enter");
+    const run = desk.getByRole("button", { name: "执行计划" });
+    await expect(run).toBeEnabled();
+    await expect(desk.locator("article")).not.toContainText("LUBAN_PLAN_READY");
+    const attachment = join(dir, "说明.txt");
+    writeFileSync(attachment, "核对编号");
+    await chooseMaterial(app, desk, attachment);
+    await expect(run).toBeDisabled();
+    await desk.getByRole("button", { name: "移除 说明.txt" }).click();
+    await expect(run).toBeEnabled();
+    await editor.fill("修改意见");
+    await expect(run).toBeDisabled();
+    await editor.press("Enter");
+    await expect(desk.locator("article")).toContainText("修改意见");
+    await expect(run).toBeEnabled();
+    await page.setViewportSize({ width: 320, height: 540 });
+    await page.goto(await openFromButton(app, desk));
+    await expect(page.locator(".executePlan")).toBeEnabled();
+    await page.reload();
+    await expect(page.locator(".goalMarker")).toBeVisible();
+    await expect(page.locator(".planMarker")).toBeVisible();
+    for (const window of [desk, page]) {
+      await expect(
+        window.getByText("核对编号并汇总，另存后复查。", { exact: true }),
+      ).toHaveCount(1);
+      await expect(window.locator("article")).not.toContainText("submit_plan");
+    }
+    await page.getByRole("button", { name: "执行计划" }).click();
+    for (const window of [desk, page]) {
+      await expect(
+        window.getByText("核对完成，合计 42 件。", { exact: true }),
+      ).toHaveCount(1);
+      await expect(
+        window.locator(".goalMarker, .planMarker, .executePlan"),
+      ).toHaveCount(0);
+      await expect(window.locator("article")).not.toContainText("finish_goal");
+    }
   } finally {
     await app.close();
   }

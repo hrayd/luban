@@ -69,8 +69,20 @@ export function takeReloadDrafts(
       delete value.pictures[source];
       delete value.imports[source];
       delete value.targets[source];
+      delete value.modes[source];
       if (!source) value.prepared = undefined;
       delete value.pending;
+    }
+    // A page still open on the previous build stored the goal separately.
+    // Reconcile receipts first so an accepted send never becomes a new draft.
+    for (const [key, mode] of Object.entries(value.modes)) {
+      const previous: unknown = mode.goal;
+      if (typeof previous !== "string") continue;
+      mode.goal = !!previous.trim();
+      if (mode.goal && previous !== value.drafts[key])
+        value.drafts[key] = [previous, value.drafts[key]]
+          .filter(Boolean)
+          .join("\n");
     }
     return value;
   } catch {}

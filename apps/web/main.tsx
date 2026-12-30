@@ -140,9 +140,29 @@ function Desk() {
   const images = pictures[draftKey];
   const hasImages = !!images?.length;
   const [modes, setModes] = useState<Record<string, ComposerMode>>({});
-  const mode = modes[draftKey] ?? {};
+  const activeGoal = state?.view?.goalId;
+  const localMode = modes[draftKey];
+  const mode: ComposerMode = {
+    ...localMode,
+    permission: localMode?.permission ?? state?.view?.permission,
+    plan: localMode?.plan ?? state?.view?.planning,
+    goal: !!activeGoal || localMode?.goal === true,
+    goalId: activeGoal,
+  };
+
   function updateMode(next: ComposerMode) {
-    setModes((old) => ({ ...old, [draftKey]: next }));
+    if (activeGoal && !next.goal) {
+      void act("exit-goal", { goalId: activeGoal });
+      return;
+    }
+    setModes((old) => ({
+      ...old,
+      [draftKey]: {
+        ...next,
+        goal: !activeGoal && next.goal,
+        goalId: undefined,
+      },
+    }));
   }
 
   const [submitted, remember] = useState<
@@ -174,6 +194,7 @@ function Desk() {
         receipt: string;
         key: string;
         text?: string;
+        mode?: ComposerMode;
         images?: ImageMaterial[];
         files?: Material[];
       }
@@ -198,6 +219,7 @@ function Desk() {
       pendingDraft.current = {
         ...pending,
         text: saved.drafts[pending.key],
+        mode: saved.modes[pending.key],
         images: saved.pictures[pending.key],
         files: saved.imports[pending.key],
       };
@@ -225,6 +247,7 @@ function Desk() {
         sent &&
         sent.receipt === tab.pending &&
         sent.text === drafts[sent.key] &&
+        sent.mode === modes[sent.key] &&
         sent.images === pictures[sent.key] &&
         sent.files === imports[sent.key]
           ? { receipt: sent.receipt, key: sent.key }
@@ -457,6 +480,7 @@ function Desk() {
         pendingDraft.current = {
           receipt,
           key: draftKey,
+          mode: modes[draftKey],
           text: draft,
           images,
           files,
@@ -493,12 +517,16 @@ function Desk() {
         if (current === v?.id)
           set({ error: "已提交，等待处理。请在会话中核对是否已接收。" });
       } else if (url === "send") {
-        remember((old) => ({
+        if (draft)
+          remember((old) => ({
+            ...old,
+            [result.id]: { text: draft, images, files },
+          }));
+        setModes((old) => ({
           ...old,
-          [result.id]: { text: draft, images, files },
+          [draftKey]: {},
+          [result.id]: { permission: mode.permission },
         }));
-        if (!v)
-          setModes((old) => ({ ...old, [draftKey]: {}, [result.id]: mode }));
         clearSent();
         if (current === (v?.id ?? "")) select(result.id);
       } else if (
@@ -516,7 +544,13 @@ function Desk() {
       if (url === "send") {
         if (!(e as { status?: number }).status) {
           set({ error: "发送回执未知，请核对会话。不会自动重发。" });
-          if (await recover()) clearSent();
+          if (await recover()) {
+            clearSent();
+            setModes((old) => ({
+              ...old,
+              [draftKey]: { permission: mode.permission },
+            }));
+          }
           return;
         }
         delete tab.pending;
@@ -734,6 +768,40 @@ function Desk() {
               }
             />
           )}
+          {v?.planId && mode.plan && !v.running && !v.interrupted && (
+            <button
+              className="executePlan"
+              disabled={
+                busy ||
+                offline ||
+                v.unavailable ||
+                !selected ||
+                current !== v.id ||
+                !!draft ||
+                hasImages ||
+                !!files?.length ||
+                !!copying ||
+                !!mode.goal !== !!v.goalId
+              }
+              title={
+                draft || hasImages || files?.length
+                  ? "请先处理未发送的输入"
+                  : undefined
+              }
+              onClick={() =>
+                act("send", {
+                  executePlan: v.planId,
+                  text: "",
+                  mode: { ...mode, plan: false },
+                  model: c.model,
+                  connectionId: c.id,
+                  previous: v.connectionId,
+                })
+              }
+            >
+              执行计划
+            </button>
+          )}
           {v?.interrupted && (
             <strong>
               上次运行中断，结果未知。请检查工作目录与残留进程，旧确认已失效，不会自动重跑。
@@ -810,7 +878,12 @@ function Desk() {
               <button onClick={() => act("blank")}>新建空白会话</button>
             </p>
           )}
-          {selected?.tools === false && <p>仅支持文本对话</p>}
+          {selected?.tools === false && !mode.goal && <p>仅支持文本对话</p>}
+          {mode.goal &&
+            !mode.plan &&
+            (selected?.tools === false || mode.permission === "none") && (
+              <p>本次仅对话，目标不会自动续作。</p>
+            )}
           {v?.running && !v.compacting && !p && !v.stopping && draft.trim() && (
             <div className="supplements" aria-label="选择补充时机">
               {(["steer", "followUp"] as const).map((mode) => (
@@ -971,10 +1044,8 @@ function Desk() {
                   onClick={() =>
                     act("send", {
                       mode,
-                      text: [
-                        draft,
-                        ...(files ?? []).map((file) => "材料：" + file.name),
-                      ].join("\n"),
+                      text: draft,
+                      materials: files?.map((file) => file.name),
                       images: images?.map(({ mimeType, data }) => ({
                         mimeType,
                         data,

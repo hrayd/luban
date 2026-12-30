@@ -40,7 +40,7 @@ test("incomplete tool sets never instruct use of an unavailable tool", () => {
   ]) {
     const text = systemPrompt(
       names.map((name) => ({ name })),
-      { goal: "test-goal" },
+      { goal: true },
       false,
     );
     expect(text).toContain("不能授权工具操作");
@@ -72,8 +72,8 @@ test.each([
     const before = requests.length;
     const view = await done(
       w,
-      w.start("task", "fake", undefined, m, undefined, {
-        mode: { ...mode, goal: "goal-check" },
+      w.start("goal-check", "fake", undefined, m, undefined, {
+        mode: { ...mode, goal: true },
         allowTools,
       }),
     );
@@ -192,3 +192,56 @@ test.each([
     );
   }
 });
+
+test.each([
+  model,
+  getModel("openai", "gpt-6-luna"),
+  getModel("anthropic", "claude-sonnet-4-6"),
+  getModel("google", "gemini-2.5-pro"),
+])(
+  "PG21 serializes only authorized Goal and Plan capabilities on $api",
+  async (m) => {
+    const { w } = fixture();
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: any) => {
+      requests.push(init.body);
+      return new Response("{}", { status: 400 });
+    });
+    for (const [mode, tools, finish] of [
+      [{}, true, false],
+      [{ goal: true }, true, true],
+      [{ goal: true, permission: "read" }, true, true],
+      [{ plan: true, goal: true }, true, false],
+      [{ plan: true }, false, false],
+      [{ plan: true, permission: "none" }, true, false],
+      [{ goal: true, permission: "none" }, true, false],
+      [{ goal: true }, false, false],
+    ] as const) {
+      const count = requests.length;
+      const v = await done(
+        w,
+        w.start("pg21-unique-body", "fake", undefined, m, undefined, {
+          mode,
+          allowTools: tools,
+        }),
+      );
+      expect(v.error).toBeTruthy();
+      expect(requests).toHaveLength(count + 1);
+      const raw = requests.at(-1)!;
+      expect(raw.split("pg21-unique-body")).toHaveLength(2);
+      expect(raw.includes("finish_goal")).toBe(finish);
+      const planning = "plan" in mode;
+      const canRead = planning && tools && mode.permission !== "none";
+      expect(raw.includes("只读探索")).toBe(canRead);
+      for (const rule of [
+        "同意局部取舍",
+        "无法自行查明",
+        "重新提交完整计划",
+        "验收方法",
+      ])
+        expect(raw.includes(rule)).toBe(planning);
+      expect(raw.includes("LUBAN_PLAN_READY")).toBe(planning && !canRead);
+      expect(raw.includes("submit_plan")).toBe(canRead);
+    }
+  },
+);

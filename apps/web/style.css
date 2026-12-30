@@ -642,7 +642,33 @@ aside > button svg,
   overflow-wrap: anywhere;
 }
 
+.composer .draftLine {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0;
+}
+.planMarker,
+.goalMarker {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  font-size: 14px;
+}
+.planMarker {
+  flex: none;
+  color: light-dark(var(--blue), #8bbaff);
+  font-size: 15px;
+}
+.planMarker svg {
+  color: var(--ink);
+}
+.goalMarker {
+  color: var(--muted);
+  min-height: 32px;
+}
 .composer textarea {
+  min-width: 0;
   font-size: 15px;
   field-sizing: content;
   min-height: calc(2lh + 6px);
@@ -785,6 +811,15 @@ aside > button svg,
   .workspace,
   .model {
     padding-inline: 5px;
+  }
+  .toolbar:has(.goalMarker) .workspaceSlot {
+    max-width: 23%;
+  }
+  .toolbar:has(.goalMarker) .workspace svg:first-child {
+    display: none;
+  }
+  .toolbar .goalMarker {
+    padding-inline: 1px;
   }
   .composer .toolbar {
     gap: 4px;
@@ -1182,15 +1217,14 @@ section:has(.webTip) header:not(:empty) {
   text-align: left;
 }
 .commandList button[aria-selected="true"],
-.modeTags button {
+.permissionTag {
   background: var(--active);
 }
 .commandList button:disabled {
   opacity: 0.45;
 }
 .commandList span,
-.commandList small,
-.modeTags button {
+.commandList small {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1204,7 +1238,7 @@ section:has(.webTip) header:not(:empty) {
   padding: 0 10px;
   color: var(--muted);
 }
-.modeTags button {
+.permissionTag {
   font-size: 12px;
   padding: 4px 9px;
 }
@@ -1682,4 +1716,10 @@ aside small {
   .attachment:not(:hover, :focus-within) .detach {
     opacity: 0;
   }
+}
+
+.executePlan {
+  color: light-dark(var(--blue), #8bbaff);
+  background: var(--active);
+  margin-block: 6px;
 }

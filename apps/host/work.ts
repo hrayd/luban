@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ComposerMode } from "../../packages/protocol/index.js";
 import { backup, protectedMessage } from "../backup.js";
 import { randomUUID } from "node:crypto";
@@ -43,6 +44,17 @@ import type {
   View,
 } from "../../packages/protocol/index.js";
 
+import { Goal, goalExtensions, deliveryKind, type Delivery } from "./goal.js";
+import {
+  planMarker,
+  planTool,
+  planText,
+  bindGoal,
+  intentKind,
+  readIntent,
+  originalGoal,
+  type Intent,
+} from "./intent.js";
 import { discover } from "./skills.js";
 import { recordReview, restoreReviews } from "./run-review.js";
 import { codingPolicy, type CodingTrial } from "./coding-policy.js";
@@ -57,10 +69,11 @@ function resources(
   skills: ReturnType<typeof discover>,
   context: ProjectContext,
   prompt: { main: string; append: string[] },
+  extensions: ReturnType<typeof goalExtensions>,
 ): ResourceLoader {
   const runtime = createExtensionRuntime();
   return {
-    getExtensions: () => ({ extensions: [], errors: [], runtime }),
+    getExtensions: () => ({ extensions, errors: [], runtime }),
     getSkills: () => skills,
     getPrompts: () => ({ prompts: [], diagnostics: [] }),
     getThemes: () => ({ themes: [], diagnostics: [] }),
@@ -101,8 +114,11 @@ function project(
   data: string,
   history?: {
     entries: { id: string; timestamp: string }[];
+    delivered: Map<string, string>;
+    plans: Set<string>;
     lines: Map<string, Line>;
   },
+  planning = false,
 ): Line[] {
   const lines: Line[] = [];
   let request: Line | undefined;
@@ -159,6 +175,14 @@ function project(
           if (outcome) request.outcome = outcome;
           else delete request.outcome;
         }
+        if (
+          m.content.some(
+            (c) =>
+              c.type === "toolCall" &&
+              (c.name === "finish_goal" || c.name === "submit_plan"),
+          )
+        )
+          continue;
         // A single Responses message can contain blocks from different phases.
         let line: Line | undefined;
         for (const block of m.content) {
@@ -173,6 +197,17 @@ function project(
             };
             push(line, index);
           }
+        }
+        if (
+          line &&
+          !line.commentary &&
+          (planning || history?.plans.has(history.entries[index].id))
+        ) {
+          // A misplaced suffix must never authorize execution. Hide the wire
+          // marker independently from the stricter planText acceptance rule.
+          const trimmed = line.text.trimEnd();
+          if (trimmed.endsWith(planMarker))
+            line.text = trimmed.slice(0, -planMarker.length).trimEnd();
         }
         if (history && request) {
           request.completed =
@@ -190,6 +225,25 @@ function project(
           )
             request.elapsedMs = elapsed;
         }
+      }
+      continue;
+    }
+    if (m.toolName === "submit_plan") {
+      if (!m.isError && history?.plans.has(history.entries[index].id)) {
+        if (request) request.completed = true;
+        push({ role: "Luban", text }, index);
+      }
+      continue;
+    }
+    if (m.toolName === "finish_goal") {
+      const run = history?.delivered.get(history.entries[index].id);
+      if (
+        run &&
+        (m.details as Partial<Delivery> | undefined)?.run === run &&
+        !m.isError
+      ) {
+        if (request) request.completed = true;
+        push({ role: "Luban", text }, index);
       }
       continue;
     }
@@ -260,11 +314,32 @@ function transcript(manager: SessionManager, cwd: string, data: string) {
   const branch = manager.getBranch();
   const entries = branch.filter((e) => e.type === "message");
   const lines = new Map<string, Line>();
+  const plans = new Set<string>();
+  const delivered = new Map<string, string>();
+  let planning = false;
+  for (const entry of branch) {
+    if (
+      planning &&
+      entry.type === "message" &&
+      entry.message.role === "assistant"
+    )
+      plans.add(entry.id);
+    if (entry.type === "custom" && entry.customType === intentKind) {
+      const intent = entry.data as Intent;
+      planning = !!intent?.plan;
+      const id = intent?.planId;
+      if (id) plans.add(id);
+    }
+    if (entry.type === "custom" && entry.customType === deliveryKind) {
+      const d = entry.data as Delivery;
+      if (d?.entry && d.run) delivered.set(d.entry, d.run);
+    }
+  }
   const result = project(
     entries.map((e) => e.message),
     cwd,
     data,
-    { entries, lines },
+    { entries, lines, delivered, plans },
   );
   restoreReviews(branch, lines);
   return result;
@@ -303,6 +378,8 @@ type Run = {
   observe?: ReturnType<Link["observe"]>;
   compact?: boolean;
   images?: Picture[];
+  intent: Intent;
+  body: string;
   token: string;
   activity?: string;
   review: Review;
@@ -548,16 +625,33 @@ export class Work {
     } catch {}
     throw new Notice("成果已移动或无法访问，请打开工作目录重新定位。");
   }
+  exitGoal(id: string, goalId: string) {
+    const item = this.lookup(id);
+    if (!goalId || this.active.has(id)) throw new Notice("请先停止当前任务");
+    const manager = this.openSession(item);
+    const intent = readIntent(manager);
+    if (intent.goal?.id !== goalId) throw new Notice("目标已变化，请重新核对");
+    manager.appendCustomEntry(intentKind, {
+      plan: intent.plan,
+      permission: intent.permission,
+    });
+    this.notify();
+  }
   view(id: string): View {
     const item = this.lookup(id),
       run = this.active.get(id);
+    const manager =
+      !run && existsSync(item.file) ? this.openSession(item) : undefined;
+    const intent = run?.intent ?? (manager ? readIntent(manager) : {});
     const messages =
       run?.messages ??
-      (existsSync(item.file)
-        ? transcript(this.openSession(item), item.cwd, this.data)
-        : []);
+      (manager ? transcript(manager, item.cwd, this.data) : []);
     return {
       ...this.history().find((e) => e.id === id)!,
+      goalId: intent.goal?.id,
+      planning: intent.plan,
+      permission: intent.permission,
+      planId: intent.planId,
       projectNote: projectWarning(run?.projectNote),
       unavailable: (() => {
         try {
@@ -589,6 +683,8 @@ export class Work {
       preview?: string;
       connectionId?: string;
       mode?: ComposerMode;
+      materials?: string[];
+      executePlan?: string;
       trial?: CodingTrial;
       allowTools?: boolean;
       compact?: boolean;
@@ -601,8 +697,8 @@ export class Work {
       (mode.permission !== undefined &&
         !["standard", "read", "none"].includes(mode.permission)) ||
       (mode.plan !== undefined && typeof mode.plan !== "boolean") ||
-      (mode.goal !== undefined &&
-        (typeof mode.goal !== "string" || mode.goal.length > 1000))
+      (mode.goal !== undefined && typeof mode.goal !== "boolean") ||
+      (mode.goalId !== undefined && typeof mode.goalId !== "string")
     )
       throw new Notice("请核对目标和权限");
     if (this.warning) throw new Notice(this.warning);
@@ -627,7 +723,29 @@ export class Work {
       )
         throw new Notice("请选择 PNG 或 JPEG 图片");
     }
+    if (options.executePlan !== undefined) {
+      if (
+        !id ||
+        !options.executePlan ||
+        typeof options.executePlan !== "string" ||
+        text ||
+        options.compact ||
+        images.length ||
+        options.materials?.length ||
+        mode.plan
+      )
+        throw new Notice("请核对计划和未发送的输入");
+      text = "执行刚才确认的计划。";
+    }
     if ((!options.compact && !text.trim()) || !key) throw Error("无法开始");
+    const materials = options.materials ?? [];
+    if (
+      !Array.isArray(materials) ||
+      materials.some((name) => typeof name !== "string")
+    )
+      throw new Notice("请核对材料");
+    const body = text;
+    text = [body, ...materials.map((name) => "材料：" + name)].join("\n");
     const dir = join(this.data, "sessions");
     let item: RecordInfo, manager: SessionManager;
     if (id) {
@@ -660,6 +778,62 @@ export class Work {
         interrupted: false,
       };
     }
+    const prior = readIntent(manager);
+    if (options.executePlan) {
+      const last = manager.getBranch().findLast((e) => e.type === "message");
+      if (
+        !prior.plan ||
+        item.interrupted ||
+        prior.planId !== options.executePlan ||
+        last?.id !== options.executePlan ||
+        !!mode.goal !== !!prior.goal
+      )
+        throw new Notice("计划已变化，请核对最新回复");
+      const original = last.message;
+      const visible = manager
+        .buildSessionProjection()
+        .entries.find((e) => e.sourceEntry.id === last.id);
+      if (
+        !visible?.messages.some((m) => {
+          if (
+            !("content" in m) ||
+            !("content" in original) ||
+            !isDeepStrictEqual(m.content, original.content)
+          )
+            return false;
+          if (original.role === "assistant" && m.role === "assistant")
+            return original.stopReason === "stop";
+          return (
+            original.role === "toolResult" &&
+            original.toolName === "submit_plan" &&
+            !original.isError &&
+            (original.details as { submitted?: boolean })?.submitted &&
+            m.role === "toolResult" &&
+            m.toolName === "submit_plan" &&
+            m.toolCallId === original.toolCallId
+          );
+        })
+      )
+        throw new Notice("计划已不在当前上下文，请重新规划");
+      if (
+        (prior.permission === "none" && mode.permission !== "none") ||
+        (prior.permission === "read" &&
+          (!mode.permission || mode.permission === "standard"))
+      )
+        throw new Notice("请沿用规划时的工具权限，或退出 Plan 后重新发送");
+    }
+    if (
+      !options.compact &&
+      (mode.goalId !== prior.goal?.id ||
+        (mode.goalId !== undefined && !mode.goal))
+    )
+      throw new Notice("目标已变化，请核对当前会话");
+    if (
+      !options.compact &&
+      prior.goal &&
+      !originalGoal(manager, prior.goal)?.trim()
+    )
+      throw new Notice("无法恢复目标，请退出目标后重新设置");
     if (id && connectionId !== item.connectionId) {
       const history = manager.buildSessionContext().messages;
       if (
@@ -692,6 +866,10 @@ export class Work {
     }
     const run: Run = {
       startedAt: Date.now(),
+      body,
+      intent: options.compact
+        ? prior
+        : { goal: prior.goal, plan: mode.plan, permission: mode.permission },
       token: randomUUID(),
       observe: connectionId ? this.link?.observe(connectionId) : undefined,
       compact: options.compact,
@@ -747,6 +925,9 @@ export class Work {
   ) {
     const start = manager.getLeafId();
     let hasProgress = false;
+    let submittingPlan = false;
+    let submittedId: string | undefined;
+    let delivery: Delivery | undefined;
     let runtime: ModelRuntime | undefined;
     try {
       runtime = await ModelRuntime.create({
@@ -809,6 +990,22 @@ export class Work {
                 : undefined,
           };
       run.projectNote = context.note;
+      const goal =
+        mode.goal && !mode.plan && !run.compact && customTools.length
+          ? new Goal(
+              manager,
+              () => run.stopped,
+              run.token,
+              item.cwd,
+              () => {
+                run.session?.clearQueue();
+                void run.session?.abort();
+              },
+            )
+          : undefined;
+      if (goal) customTools.push(goal.tool());
+      submittingPlan = !!mode.plan && !run.compact && customTools.length > 0;
+      if (submittingPlan) customTools.push(planTool(manager, run.token));
       const policy = trial
         ? codingPolicy(trial, model, customTools, text)
         : undefined;
@@ -820,7 +1017,27 @@ export class Work {
         model,
         modelRuntime: runtime,
         sessionManager: manager,
-        resourceLoader: resources(skills, context, prompt),
+        resourceLoader: resources(
+          skills,
+          context,
+          prompt,
+          goalExtensions(
+            goal,
+            !run.compact && mode.goal
+              ? () =>
+                  run.intent.goal
+                    ? originalGoal(manager, run.intent.goal)
+                    : undefined
+              : undefined,
+            manager
+              .getBranch()
+              .some(
+                (e) =>
+                  e.type === "custom_message" &&
+                  e.customType === "luban.goal-check",
+              ),
+          ),
+        ),
         // Only the user may retry a failed request, including transport errors.
         settingsManager: SettingsManager.inMemory({
           retry: { enabled: false, provider: { maxRetries: 0 } },
@@ -839,7 +1056,44 @@ export class Work {
       const current: AgentSession["messages"] = [];
       const previous = run.compact ? run.messages : run.messages.slice(0, -1);
       let settled = false;
+      let bind =
+        !run.compact && (mode.goal || mode.plan || readIntent(manager).plan);
+
+      let rejectedPlans = 0;
       session.subscribe((event) => {
+        if (
+          submittingPlan &&
+          event.type === "message_end" &&
+          event.message.role === "toolResult"
+        ) {
+          const m = event.message;
+          if (
+            m.toolName === "submit_plan" &&
+            (m.isError || !(m.details as { submitted?: boolean })?.submitted)
+          ) {
+            if (++rejectedPlans === 3) {
+              this.errors.set(item.id, "计划提交未成功，请核对后继续。");
+              session.clearQueue();
+              void session.abort();
+            }
+          } else if (m.toolName === "submit_plan") rejectedPlans = 0;
+        }
+        if (goal && event.type === "message_end") {
+          if (run.review.refusal)
+            goal.pause(run.review.refusal + "，目标已暂停。");
+          else goal.observe(event.message);
+        }
+        if (
+          bind &&
+          event.type === "message_start" &&
+          event.message.role === "assistant"
+        ) {
+          bind = false;
+          if (mode.goal)
+            run.intent.goal ??= bindGoal(manager, run.token, run.body);
+          run.intent.status = "active";
+          manager.appendCustomEntry(intentKind, { ...run.intent });
+        }
         if (event.type === "tool_execution_start") run.usedTool = true;
         if (event.type === "tool_execution_end") {
           run.activity = "等待模型响应";
@@ -854,25 +1108,42 @@ export class Work {
         ) {
           run.activity =
             event.type === "tool_execution_start"
-              ? "正在执行 " +
-                event.toolName +
-                " · " +
-                (skillLabel(event.args?.path, this.data) ??
-                  event.args?.path ??
-                  event.args?.output ??
-                  event.args?.command ??
-                  "")
+              ? event.toolName === "submit_plan"
+                ? "正在整理计划"
+                : event.toolName === "finish_goal"
+                  ? "正在核对目标"
+                  : "正在执行 " +
+                    event.toolName +
+                    " · " +
+                    (skillLabel(event.args?.path, this.data) ??
+                      event.args?.path ??
+                      event.args?.output ??
+                      event.args?.command ??
+                      "")
               : event.type === "message_end"
                 ? "等待模型响应"
                 : "正在生成回复";
           if (event.type === "message_end") current.push(event.message);
-          const projected = project(current, item.cwd, this.data);
-          hasProgress ||= projected.some(
-            (line) => line.commentary || line.tool,
+          const projected = project(
+            current,
+            item.cwd,
+            this.data,
+            undefined,
+            mode.plan,
           );
+          hasProgress ||=
+            !!goal || projected.some((line) => line.commentary || line.tool);
           run.messages = [...previous, ...projected];
           if (event.type === "message_update")
-            run.messages.push(...project([event.message], item.cwd, this.data));
+            run.messages.push(
+              ...project(
+                [event.message],
+                item.cwd,
+                this.data,
+                undefined,
+                mode.plan,
+              ),
+            );
           this.notify();
         }
       });
@@ -900,6 +1171,29 @@ export class Work {
       });
       await session.waitForIdle();
       const last = session.messages.at(-1);
+      if (settled && session.isIdle && last?.role === "toolResult")
+        delivery = goal?.delivery();
+      if (
+        submittingPlan &&
+        settled &&
+        session.isIdle &&
+        !run.stopped &&
+        last?.role === "toolResult"
+      ) {
+        const end = manager.getBranch().findLast((e) => e.type === "message");
+        if (
+          end?.message.role === "toolResult" &&
+          end.message.toolName === "submit_plan" &&
+          !end.message.isError
+        ) {
+          const details = end.message.details as
+            { run?: string; submitted?: boolean } | undefined;
+          if (details?.run === run.token && details.submitted)
+            submittedId = end.id;
+        }
+      }
+      if (delivery || submittedId)
+        run.observe?.(undefined, run.usedTool, !!run.images?.length);
       if (!run.stopped && last?.role === "assistant") {
         const error =
           last.stopReason === "error" ? failure(last.errorMessage) : undefined;
@@ -907,10 +1201,23 @@ export class Work {
         if (last.stopReason !== "aborted")
           run.observe?.(error, run.usedTool, !error && !!run.images?.length);
       }
+      if (
+        goal &&
+        !delivery &&
+        !run.stopped &&
+        !this.errors.has(item.id) &&
+        !goal.paused
+      )
+        this.errors.set(item.id, "目标尚未确认完成，请核对进度。");
+      if (goal?.paused && !run.stopped) this.errors.set(item.id, goal.paused);
       item.interrupted =
         !existsSync(item.file) ||
         (!settled && !session.isIdle) ||
-        (!run.stopped && last?.role !== "assistant");
+        (!run.stopped &&
+          !delivery &&
+          !submittedId &&
+          !goal?.paused &&
+          last?.role !== "assistant");
     } catch {
       this.errors.set(item.id, "任务未完成，请检查连接和工作目录。");
     } finally {
@@ -929,6 +1236,44 @@ export class Work {
       if (!run.compact && run.session) {
         try {
           const snapshot = await run.git?.finish();
+          if (delivery && !run.stopped && !item.interrupted)
+            manager.appendCustomEntry(deliveryKind, delivery);
+          if (
+            mode.plan &&
+            !item.interrupted &&
+            !run.stopped &&
+            !this.errors.has(item.id)
+          ) {
+            if (submittingPlan) run.intent.planId = submittedId;
+            else {
+              const last = manager
+                .getBranch()
+                .findLast((e) => e.type === "message");
+              if (
+                last?.message.role === "assistant" &&
+                last.message.stopReason === "stop"
+              ) {
+                const reply = last.message.content
+                  .filter(
+                    (c) => c.type === "text" && !commentary(c.textSignature),
+                  )
+                  .map((c) => (c.type === "text" ? c.text : ""))
+                  .join("");
+                if (planText(reply)) run.intent.planId = last.id;
+              }
+            }
+          }
+          if (run.intent.goal || mode.plan) {
+            const status =
+              run.stopped || item.interrupted
+                ? "paused"
+                : (delivery?.status ?? "paused");
+            manager.appendCustomEntry(intentKind, {
+              ...run.intent,
+              status,
+              goal: status === "completed" ? undefined : run.intent.goal,
+            });
+          }
           recordReview(
             manager,
             {

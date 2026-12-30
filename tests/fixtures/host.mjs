@@ -20,6 +20,18 @@ globalThis.fetch = async (url, options) => {
   }
   if (String(options.body).includes("验证当前模型"))
     return answer("当前模型 " + JSON.parse(options.body).model);
+  if (String(options.body).includes("pg-integration")) {
+    const {tools, messages}=JSON.parse(options.body)
+    const names=tools.map(t=>t.function.name)
+    if(!names.includes("finish_goal")){
+      if(names.includes("write")||names.includes("bash"))throw Error("Plan tool leak")
+      if(!names.includes("submit_plan"))throw Error("missing plan tool")
+      const revised=JSON.stringify(messages.at(-1)).includes("修改意见")
+      return answer("",{plan:revised?"核对编号并汇总，另存后复查。":"核对编号并汇总。"},"submit_plan")
+    }
+    if(!JSON.stringify(messages).includes("另存后复查")||!JSON.stringify(messages.at(-1)).includes("执行刚才确认的计划"))throw Error("unconfirmed")
+    return answer("",{status:"completed",result:"核对完成，合计 42 件。"},"finish_goal")
+  }
   if (String(options.body).includes("office-regression")) {
     if (String(options.body).includes("fixture-guidance"))
       throw Error("leaked project context");
