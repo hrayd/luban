@@ -1,13 +1,13 @@
 @import "tailwindcss";
 :root {
   color-scheme: light dark;
-  --ink: light-dark(#242426, #f3f3f3);
-  --muted: light-dark(#69696d, #aaa);
-  --line: light-dark(#e7e7e9, #404040);
+  --ink: light-dark(#262524, #f3f1ed);
+  --muted: light-dark(#706e69, #b3afa8);
+  --line: light-dark(#e9e7e3, #43413e);
   --paper: light-dark(white, #191919);
-  --side: light-dark(#f1f1f3, #212123);
-  --raised: light-dark(white, #363636);
-  --active: light-dark(#e5e5e8, #383838);
+  --side: light-dark(#f5f4f1, #242321);
+  --raised: light-dark(white, #353330);
+  --active: light-dark(#eae8e4, #3c3935);
   --blue: light-dark(#3066bf, #356dcc);
 }
 [data-theme="dark"] {
@@ -174,6 +174,21 @@ h1 {
   font-size: 19px;
   font-weight: 650;
 }
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 1.6px;
+  font:
+    400 29px/36px Georgia,
+    serif;
+  letter-spacing: -0.04em;
+}
+.wordmark svg {
+  width: 21px;
+  height: 22.4px;
+  transform: translateY(-1px);
+  color: light-dark(#d93622, #ff7059);
+}
 small,
 summary,
 footer,
@@ -306,14 +321,22 @@ textarea {
 .composer:focus-within {
   border-color: var(--muted);
 }
+/* Keep the window controls at the top while centering the empty composer. */
 .home {
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  text-align: center;
-  flex: 1;
+  flex: none;
+  margin-top: auto;
+  padding: 0 4% 8px;
   min-height: 0;
-  padding-top: clamp(16px, 13vh, 140px);
+}
+.home ~ footer {
+  width: min(100%, 702px);
+  margin-bottom: auto;
+  padding: 16px min(4%, 16px) 8.6dvh;
+}
+.home ~ footer .composer {
+  box-shadow:
+    0 3px 12px #38220c08,
+    0 1px 3px #38220c05;
 }
 section {
   position: relative;
@@ -339,22 +362,16 @@ form p {
   min-width: 0;
   max-width: 100%;
 }
-.intro > svg {
-  display: inline-block;
-  width: 46px;
-  height: 46px;
-  stroke-width: 1.35;
-  color: light-dark(#c4c6cb, #66686d);
-  margin-bottom: 10px;
-}
 .intro h2 {
   display: flex;
   align-items: center;
   justify-content: center;
   white-space: nowrap;
-  font-size: clamp(19px, 3vw, 27px);
+  margin: 0;
+  letter-spacing: 0.02em;
+  font-size: clamp(19px, 3vw, 24px);
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 .projectName {
   max-width: min(12em, 40%);
@@ -380,7 +397,7 @@ pre {
   width: fit-content;
   max-width: 70%;
   margin: 30px 0 42px auto;
-  background: light-dark(#e7f3ff, #183d73);
+  background: light-dark(#f4f1eb, #36332e);
   border-radius: 21px;
   padding: 10px 16px;
 }
@@ -848,13 +865,9 @@ aside > button svg,
 }
 @media (max-height: 520px) {
   .home {
-    padding-top: 12px;
+    padding-bottom: 0;
   }
-  .intro > svg {
-    width: 32px;
-    height: 32px;
-    margin: 0;
-  }
+  .home ~ footer,
   footer {
     padding-bottom: 8px;
   }
@@ -1187,8 +1200,9 @@ section:has(.webTip) header:not(:empty) {
 .composer .commandList {
   position: fixed;
   position-anchor: --composer;
-  inset: auto auto calc(anchor(top) + 6px) anchor(left);
-  margin: 0;
+  inset: 8px auto calc(anchor(top) + 6px) anchor(left);
+  margin: auto 0 0;
+  height: fit-content;
   width: min(420px, anchor-size(width));
   max-height: min(320px, 45dvh);
   overflow: auto;

@@ -598,7 +598,22 @@ function Desk() {
             </button>
           </div>
         )}
-        <h1>Luban{!desktop && !collapsed && tools}</h1>
+        <h1>
+          <span className="wordmark">
+            <svg
+              aria-hidden="true"
+              viewBox="110 82 324 346"
+              fill="currentColor"
+            >
+              <path d="M130 82H247Q267 82 267 102V303.4L187.4 287.1Q179 285.4 179 294V398Q179 406.6 187.4 404.9L267 388.6V428H130Q110 428 110 408V102Q110 82 130 82Z" />
+              <path d="M281 264H414Q434 264 434 284V408Q434 428 414 428H281V380Q281 371.4 272.6 373.1L193 389.4V302.6L272.6 318.9Q281 320.6 281 312Z" />
+            </svg>
+            <span>
+              <span className="sr-only">L</span>uban
+            </span>
+          </span>
+          {!desktop && !collapsed && tools}
+        </h1>
         <button onClick={() => home()}>
           <Icon name="edit" /> 新建会话
         </button>
@@ -730,7 +745,6 @@ function Desk() {
         >
           {!v ? (
             <div className="intro">
-              <Icon name="mark" />
               <h2>
                 {project ? (
                   <>
