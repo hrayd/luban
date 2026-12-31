@@ -6,10 +6,14 @@ import {
   existsSync,
   mkdirSync,
   writeFileSync,
+  unlinkSync,
+  realpathSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { getModel } from "@earendil-works/pi-ai/compat";
+import { identity } from "../apps/host/folders.js";
 import { Work } from "../apps/host/work.js";
 afterEach(() => vi.unstubAllGlobals());
 import { answer } from "./fixtures/response.mjs";
@@ -558,5 +562,311 @@ test("Pi receives every attached image in order in one request", async () => {
   const last = JSON.parse(fetcher.mock.calls[0][1].body).messages.at(-1);
   expect(last.content.filter(c => c.type === "image_url").map(c => c.image_url.url))
     .toEqual(images.map(image => "data:image/png;base64," + image.data));
-  expect(work.view(id).messages[0].text).toBe("对比两张图 [图片] [图片]");
+  const first = work.view(id).messages[0];
+  expect(first.text).toBe("对比两张图");
+  expect(first.attachments).toEqual([
+    { kind: "image", mimeType: "image/png", data: images[0].data },
+    { kind: "image", mimeType: "image/png", data: images[1].data },
+  ]);
 });
+test("Pi omission stays visible without becoming part of a restored draft", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-omit-"));
+  const work = new Work(data, join(data, "parent"), () => {});
+  const model = { ...getModel("deepseek", "deepseek-flash")!, input: ["text", "image"] };
+  const doc = work.importText({ name: "说明.md", text: "记录" });
+  const body = "核对\n[Image omitted: custom text]";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answer("收到")));
+  const id = work.start(body, "fake-key", undefined, model, undefined, {
+    materials: [doc.name],
+    images: [{ mimeType: "image/png", data: "iVBORw0KGgo=" }],
+  });
+  await vi.waitFor(() => expect(work.view(id).running).toBe(false), { timeout: 4000 });
+  const line = new Work(data, join(data, "parent"), () => {}).view(id).messages[0];
+  expect(line.text).toContain(body + "\n\n[Image omitted:");
+  expect(line.text.slice(0, line.restoreLength)).toBe(body);
+  expect(line.attachments).toEqual([{ kind: "file", name: doc.name }]);
+});
+test("mixed attachments keep order and a missing file falls back to text", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-attach-"));
+  const work = new Work(data, join(data, "parent"), () => {});
+  const vision = {
+    ...getModel("deepseek", "deepseek-flash")!,
+    input: ["text", "image"],
+  };
+  const png = readFileSync("tests/fixtures/inventory.png");
+  const image = { mimeType: "image/png" as const, data: png.toString("base64") };
+  const imported = work.importText({ name: "报告.md", text: "# 报告\n" });
+  const second = work.importText({ name: "附录.md", text: "附录" });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answer("收到")));
+  const id = work.start(
+    "整理并对比\n材料：报告.md",
+    "fake-key",
+    undefined,
+    vision,
+    undefined,
+    { materials: [imported.name, second.name], images: [image] },
+  );
+  await vi.waitFor(() => expect(work.view(id).running).toBe(false), {
+    timeout: 4000,
+  });
+  const first = work.view(id).messages[0];
+  // 同名的手写行和真实附件必须区分。
+  expect(first.text).toBe("整理并对比\n材料：报告.md");
+  expect(first.attachments).toEqual([
+    { kind: "file", name: "报告.md" },
+    { kind: "file", name: "附录.md" },
+    { kind: "image", mimeType: "image/png", data: image.data },
+  ]);
+  const reopened = new Work(data, join(data, "parent"), () => {});
+  expect(reopened.view(id).messages[0].attachments).toEqual(
+    first.attachments,
+  );
+  unlinkSync(join(reopened.view(id).cwd, "附录.md"));
+  const afterRemoval = new Work(data, join(data, "parent"), () => {});
+  const moved = afterRemoval.view(id).messages[0];
+  // 文档文件缺失后退回原文，图片附件不受影响。
+  expect(moved.attachments).toEqual([
+    { kind: "file", name: "报告.md" },
+    { kind: "image", mimeType: "image/png", data: image.data },
+  ]);
+  expect(moved.text).toBe(
+    "整理并对比\n材料：报告.md\n材料：附录.md",
+  );
+});
+// 旧版会话样本：无 version 头、图片已持久化在 JSONL 内。
+function seedLegacy(data: string, id: string, rows: object[]) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "luban-legacy-cwd-")));
+  mkdirSync(join(data, "sessions"), { recursive: true });
+  const file = join(data, "sessions", "legacy_" + id + ".jsonl");
+  writeFileSync(
+    file,
+    [{ type: "session", id, cwd }, ...rows]
+      .map((row) => JSON.stringify(row))
+      .join("\n"),
+  );
+  writeFileSync(
+    join(data, "history.json"),
+    JSON.stringify([
+      {
+        id,
+        title: "旧会话",
+        cwd,
+        identity: identity(cwd),
+        interrupted: false,
+        file,
+      },
+    ]),
+  );
+  return cwd;
+}
+test("legacy session JSONL renders images and keeps missing material text", () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-legacy-"));
+  const id = randomUUID();
+  const png = readFileSync("tests/fixtures/inventory.png").toString("base64");
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const cwd = seedLegacy(data, id, [
+    {
+      type: "message",
+      message: {
+        role: "user",
+        timestamp: stamp,
+        content: [
+          { type: "text", text: "看这张图和旧材料" },
+          { type: "image", data: png, mimeType: "image/png" },
+        ],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        timestamp: stamp,
+        content: [{ type: "text", text: "看到了" }],
+        stopReason: "stop",
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        timestamp: stamp,
+        content: [
+          {
+            type: "toolCall",
+            id: "c1",
+            name: "read",
+            arguments: { path: "库存.png" },
+          },
+        ],
+        stopReason: "toolUse",
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        timestamp: stamp,
+        toolName: "read",
+        toolCallId: "c1",
+        isError: false,
+        content: [
+          { type: "text", text: "已读取" },
+          { type: "image", data: png, mimeType: "image/png" },
+        ],
+      },
+    },
+    {
+      type: "message",
+      message: { role: "user", timestamp: stamp, content: "正文\n材料：不在.md" },
+    },
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        timestamp: stamp,
+        content: [{ type: "text", text: "好的" }],
+        stopReason: "stop",
+      },
+    },
+  ]);
+  const work = new Work(data, join(data, "parent"), () => {});
+  const messages = work.view(id).messages;
+  expect(messages[0].text).toBe("看这张图和旧材料");
+  expect(messages[0].attachments).toEqual([
+    { kind: "image", mimeType: "image/png", data: png },
+  ]);
+  // 工具结果中的图片投影保持原样，不升级为附件卡。
+  const tool = messages.find((m) => m.role === "工具结果");
+  expect(tool?.text).toContain("[图片]");
+  expect(tool?.attachments).toBeUndefined();
+  expect(messages.at(-2)?.text).toBe("正文\n材料：不在.md");
+  expect(messages.at(-2)?.attachments).toBeUndefined();
+});
+test("legacy text keeps Pi hints, omissions and handwritten material lines", () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-hints-"));
+  const id = randomUUID();
+  const png = readFileSync("tests/fixtures/inventory.png").toString("base64");
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const cwd = seedLegacy(data, id, [
+    {
+      type: "message",
+      message: {
+        role: "user",
+        timestamp: stamp,
+        // Pi 落盘时在正文后追加转换与缩放提示，材料行在提示之前。
+        content: [
+          {
+            type: "text",
+            text:
+              "整理并对比\n材料：报告.md\n\n" +
+              "[Image converted from image/webp to image/png.]\n" +
+              "[Image: original 3000x2000, displayed at 1500x1000. " +
+              "Multiply coordinates by 2.00 to map to original image.]",
+          },
+          { type: "image", data: png, mimeType: "image/png" },
+        ],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "user",
+        timestamp: stamp,
+        // 正文中部的同形文本视为用户手写，保持原样。
+        content:
+          "前\n[Image: original 1x1, displayed at 1x1. " +
+          "Multiply coordinates by 1.00 to map to original image.]\n后",
+      },
+    },
+    ...["材料：报告.md", "日志\n[Image omitted: custom text]", "看图\n\n[Image omitted: could not be resized below the inline image size limit.]"].map((content) => ({
+      type: "message", message: { role: "user", timestamp: stamp, content },
+    })),
+  ]);
+  writeFileSync(join(cwd, "报告.md"), "# 报告\n");
+  const work = new Work(data, join(data, "parent"), () => {});
+  const messages = work.view(id).messages;
+  expect(messages[0].text).toContain("整理并对比\n材料：报告.md\n\n[Image converted");
+  expect(messages[0].text).toContain("Multiply coordinates by 2.00");
+  expect(messages[0].attachments).toEqual([
+    { kind: "image", mimeType: "image/png", data: png },
+  ]);
+  expect(messages[1].text).toContain("Multiply coordinates by 1.00");
+  expect(messages[2].text).toBe("材料：报告.md");
+  expect(messages[2].attachments).toBeUndefined();
+  expect(messages[3].text).toBe("日志\n[Image omitted: custom text]");
+  expect(messages[4].text).toBe("看图\n\n[Image omitted: could not be resized below the inline image size limit.]");
+});
+test("openMaterial validates paths without leaking them", () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-open-"));
+  const id = randomUUID();
+  const png = readFileSync("tests/fixtures/inventory.png").toString("base64");
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const cwd = seedLegacy(data, id, [
+    {
+      type: "message",
+      message: {
+        role: "user",
+        timestamp: stamp,
+        content: [
+          { type: "text", text: "看图" },
+          { type: "image", data: png, mimeType: "image/png" },
+        ],
+      },
+    },
+  ]);
+  const work = new Work(data, join(data, "parent"), () => {});
+  writeFileSync(join(cwd, "报告.md"), "# 报告\n");
+  expect(work.openMaterial(id, "报告.md")).toBe(join(cwd, "报告.md"));
+  // 越界与缺失都不泄露路径，统一提示重新添加。
+  expect(() => work.openMaterial(id, "../outside.md")).toThrow(
+    /材料已移动或无法访问/,
+  );
+  expect(() => work.openMaterial(id, "缺失.md")).toThrow(/材料已移动/);
+});
+test("steered supplement projects as plain text without attachments", async () => {
+  const data = mkdtempSync(join(tmpdir(), "luban-supplement-"));
+  const work = new Work(data, join(data, "parent"), () => {});
+  let pump = () => {};
+  const gated = new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        pump = async () => {
+          const reader = answer("完成").body!.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            controller.enqueue(value!);
+          }
+          controller.close();
+        };
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(gated)
+    .mockResolvedValueOnce(answer("已收到补充"));
+  vi.stubGlobal("fetch", fetcher);
+  const doc = work.importText({ name: "记录.md", text: "记录" });
+  const id = work.start("第一轮", "fake", undefined, undefined, undefined, {
+    materials: [doc.name],
+  });
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1), {
+    timeout: 4000,
+  });
+  expect(work.view(id).messages[0].attachments).toEqual([{ kind: "file", name: doc.name }]);
+  await work.supplement(id, work.view(id).runId!, "followUp", "补充\n材料：记录.md");
+  pump();
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2), {
+    timeout: 4000,
+  });
+  await vi.waitFor(() => expect(work.view(id).running).toBe(false), {
+    timeout: 4000,
+  });
+  const me = work.view(id).messages.filter((m) => m.role === "你");
+  expect(me).toHaveLength(2);
+  expect(me[0].attachments).toEqual([{ kind: "file", name: doc.name }]);
+  expect(me[1].text).toBe("补充\n材料：记录.md");
+  expect(me[1].attachments).toBeUndefined();
+}, 12000);

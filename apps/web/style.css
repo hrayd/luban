@@ -445,6 +445,40 @@ dialog {
 dialog::backdrop {
   background: #0005;
 }
+dialog.lightbox {
+  position: relative;
+  width: fit-content;
+  max-width: 94vw;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+dialog.lightbox::backdrop {
+  background: #000a;
+}
+dialog.lightbox img {
+  display: block;
+  max-width: 94vw;
+  max-height: 84vh;
+  object-fit: contain;
+  border-radius: 14px;
+}
+dialog.lightbox .close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #0009;
+  color: white;
+  padding: 4px;
+}
+dialog.lightbox .close:hover {
+  background: #000c;
+}
 
 input[hidden] {
   display: none;
@@ -1638,6 +1672,17 @@ aside small {
   margin-top: -5px;
   overflow-x: auto;
   scrollbar-width: thin;
+}
+/* 消息区只读材料卡，跟随正文右对齐，可换行。 */
+.messageAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 30px 0 42px auto;
+}
+pre.line.me + .messageAttachments {
+  margin-top: 10px;
 }
 .attachment {
   position: relative;

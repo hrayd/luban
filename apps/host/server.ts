@@ -513,16 +513,24 @@ export async function listen(
       excerpt: result.text?.slice(0, 600),
     };
   });
-  api.post<{ Body: { token?: string; picture?: Picture } }>(
-    "/api/material/open",
-    { bodyLimit: 14 * 1024 * 1024 },
+  api.post<{ Body: { token: string } }>("/api/material/open", async ({ body }) => {
+    if (!options?.material) throw Error();
+    const result = await options.material({
+      action: "open",
+      token: body.token,
+    });
+    if (result.error) throw new Notice(result.error);
+    return {};
+  });
+  api.post<{ Body: { id: string; name: string } }>(
+    "/api/material/history-open",
     async ({ body }) => {
-      if (!options?.material) throw Error();
-      const result = await options.material(
-        body.picture
-          ? { action: "preview", picture: body.picture }
-          : { action: "open", token: body.token ?? "" },
-      );
+      if (!work || !options?.material || typeof body.name !== "string")
+        throw Error();
+      const result = await options.material({
+        action: "open-file",
+        path: work.openMaterial(body.id, body.name),
+      });
       if (result.error) throw new Notice(result.error);
       return {};
     },

@@ -2,7 +2,7 @@ import { Difference } from "./Difference.js";
 import { Icon } from "./Icon.js";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import type { Line } from "../../packages/protocol/index.js";
+import type { Line, LineAttachment } from "../../packages/protocol/index.js";
 
 const labels: Record<string, string> = {
   read: "已读取",
@@ -21,7 +21,58 @@ type Props = {
   restore?: () => void;
   blocked?: boolean;
   open: (path: string) => void;
+  openAttachment?: (attachment: LineAttachment) => void;
 };
+
+// 消息区只读材料卡：与输入框同款，无移除按钮；文档在前、图片在后。
+function AttachmentCards({
+  attachments,
+  openAttachment,
+}: {
+  attachments: LineAttachment[];
+  openAttachment?: (attachment: LineAttachment) => void;
+}) {
+  if (!attachments.length) return null;
+  const pictures = attachments.filter((a) => a.kind === "image").length;
+  let count = 0;
+  return (
+    <div className="messageAttachments">
+      {attachments.map((a, i) => {
+        const image = a.kind === "image";
+        const name = !image
+          ? a.name
+          : pictures > 1
+            ? "图片" + ++count + (a.mimeType === "image/png" ? ".png" : ".jpg")
+            : "图片" + (a.mimeType === "image/png" ? ".png" : ".jpg");
+        return (
+          <div className="attachment" key={i}>
+            <button
+              className="preview"
+              aria-label={"打开 " + name}
+              title={name}
+              disabled={!openAttachment}
+              onClick={() => openAttachment?.(a)}
+            >
+              {image ? (
+                <img
+                  className="picture"
+                  alt=""
+                  src={`data:${a.mimeType};base64,${a.data}`}
+                />
+              ) : (
+                <b>{name.split(".").pop()?.toUpperCase()}</b>
+              )}
+              <span className="filename">
+                <Icon name={image ? "image" : "file"} />
+                <span>{name}</span>
+              </span>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function jump(id: string, diff = false) {
   const target = document.getElementById((diff ? "diff-" : "tool-") + id);
@@ -52,11 +103,13 @@ export function Messages({
   open,
   blocked,
   restore,
+  openAttachment,
 }: {
   lines: Line[];
   open: Props["open"];
   blocked: boolean;
   restore?: (line: Line) => void;
+  openAttachment?: (attachment: LineAttachment) => void;
 }) {
   const rows: React.ReactNode[] = [];
   let request: Line | undefined;
@@ -89,6 +142,7 @@ export function Messages({
         line={line}
         open={open}
         blocked={blocked}
+        openAttachment={openAttachment}
         restore={restore && (() => restore(line))}
       />
     );
@@ -185,7 +239,7 @@ function ToolDetails({ line: m }: { line: Line }) {
     </>
   );
 }
-function Content({ line: m, open, restore, blocked }: Props) {
+function Content({ line: m, open, restore, blocked, openAttachment }: Props) {
   if (m.tool)
     return (
       <>
@@ -208,7 +262,11 @@ function Content({ line: m, open, restore, blocked }: Props) {
   if (m.role === "你")
     return (
       <>
-        <pre className="line me">{m.text}</pre>
+        {m.text && <pre className="line me">{m.text}</pre>}
+        <AttachmentCards
+          attachments={m.attachments ?? []}
+          openAttachment={openAttachment}
+        />
         {m.outcome && (
           <div className="outcome">
             {m.outcome}
@@ -218,7 +276,6 @@ function Content({ line: m, open, restore, blocked }: Props) {
               </button>
             )}
             {blocked && restore && <small>请先处理当前草稿</small>}
-            {m.image && <small>请重新选择图片</small>}
           </div>
         )}
       </>

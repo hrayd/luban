@@ -100,6 +100,9 @@ async function show(id: string, follow: boolean) {
           m.role,
           m.input,
           m.text,
+          ...(m.attachments ?? []).flatMap((a) =>
+            a.kind === "file" ? ["材料：" + a.name] : [],
+          ),
           m.exit === undefined ? "" : "退出码 " + m.exit,
           m.review &&
             [

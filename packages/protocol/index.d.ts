@@ -24,6 +24,13 @@ export type RunReview = {
   }[];
   commands: { command: string; result: string; anchor?: string }[];
 };
+export type LineAttachment =
+  | {
+      kind: "image";
+      mimeType: "image/png" | "image/jpeg";
+      data: string;
+    }
+  | { kind: "file"; name: string };
 export type Line = {
   commentary?: boolean;
   completed?: boolean;
@@ -31,7 +38,9 @@ export type Line = {
   anchor?: string;
   review?: RunReview;
   outcome?: string;
-  image?: boolean;
+  /** 恢复草稿时只回填原输入，不重复发送 Pi 追加的文本。 */
+  restoreLength?: number;
+  attachments?: LineAttachment[];
   role: string;
   text: string;
   tool?: string;
@@ -130,7 +139,7 @@ export type MaterialRequest =
   | { action: "read"; selection: string }
   | { action: "paste"; name: string; data: string }
   | { action: "open"; token: string }
-  | { action: "preview"; picture: Picture };
+  | { action: "open-file"; path: string };
 export type MaterialResult = {
   error?: string;
   selections?: string[];

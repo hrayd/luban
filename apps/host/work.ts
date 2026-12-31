@@ -41,6 +41,7 @@ import type {
   ThinkingLevel,
   Entry,
   Line,
+  LineAttachment,
   View,
 } from "../../packages/protocol/index.js";
 
@@ -109,21 +110,72 @@ function commentary(signature?: string) {
   }
 }
 
+// 仅将发送时明确记录的材料转成卡片。旧消息和 Pi 追加的文本原样展示。
+const attachmentKind = "luban.attachments";
+type AttachmentInfo = { length: number; names: string[] };
+
+function userLine(
+  text: string,
+  cwd: string,
+  images: Picture[],
+  info?: AttachmentInfo,
+): Line {
+  const attachments: LineAttachment[] = [];
+  let restoreLength: number | undefined;
+  if (
+    info &&
+    Number.isSafeInteger(info.length) &&
+    info.length > 0 &&
+    info.length <= text.length &&
+    Array.isArray(info.names) &&
+    info.names.every((name) => typeof name === "string")
+  ) {
+    const rows = info.names.map((name) => "\n材料：" + name);
+    const block = rows.join("");
+    if (text.startsWith(block, info.length)) {
+      let body = text.slice(0, info.length);
+      for (const [i, name] of info.names.entries()) {
+        try {
+          if (lstatSync(target(cwd, name)).isFile()) {
+            attachments.push({ kind: "file", name });
+            continue;
+          }
+        } catch {}
+        body += rows[i];
+      }
+      const suffix = text.slice(info.length + block.length);
+      if (suffix) restoreLength = body.length;
+      text = body + suffix;
+    }
+  }
+  for (const { data, mimeType } of images)
+    attachments.push({ kind: "image", data, mimeType });
+  return {
+    role: "你",
+    text,
+    ...(restoreLength !== undefined ? { restoreLength } : {}),
+    ...(attachments.length ? { attachments } : {}),
+  };
+}
+
 function project(
   messages: AgentSession["messages"],
   cwd: string,
   data: string,
   history?: {
     entries: { id: string; timestamp: string }[];
+    attachments: Map<string, AttachmentInfo>;
     delivered: Map<string, string>;
     plans: Set<string>;
     lines: Map<string, Line>;
   },
   planning = false,
+  currentAttachments?: AttachmentInfo,
 ): Line[] {
   const lines: Line[] = [];
   let request: Line | undefined;
   let requestedAt = 0;
+
   const calls = new Map<
     string,
     { path?: string; output?: string; command?: string; pattern?: string }
@@ -143,7 +195,7 @@ function project(
       for (const c of m.content)
         if (c.type === "toolCall") calls.set(c.id, c.arguments);
     const text =
-      m.role === "assistant"
+      m.role !== "toolResult"
         ? ""
         : typeof m.content === "string"
           ? m.content
@@ -158,9 +210,29 @@ function project(
               .join("");
     if (m.role !== "toolResult") {
       if (m.role === "user") {
-        const image =
-          Array.isArray(m.content) && m.content.some((c) => c.type === "image");
-        request = { role: "你", text, ...(image ? { image: true } : {}) };
+        let body = "";
+        const images: Picture[] = [];
+        if (typeof m.content === "string") body = m.content;
+        else
+          for (const c of m.content) {
+            if (c.type === "text") body += c.text;
+            else if (
+              c.type === "image" &&
+              typeof c.data === "string" &&
+              (c.mimeType === "image/png" || c.mimeType === "image/jpeg")
+            )
+              images.push({ data: c.data, mimeType: c.mimeType });
+            else body += " [图片]";
+          }
+        request = userLine(
+          body,
+          cwd,
+          images,
+          history
+            ? history.attachments.get(history.entries[index].id)
+            : currentAttachments,
+        );
+        currentAttachments = undefined;
         requestedAt = m.timestamp;
         push(request, index);
       } else {
@@ -303,6 +375,7 @@ function transcript(manager: SessionManager, cwd: string, data: string) {
   const branch = manager.getBranch();
   const entries = branch.filter((e) => e.type === "message");
   const lines = new Map<string, Line>();
+  const attachments = new Map<string, AttachmentInfo>();
   const plans = new Set<string>();
   const delivered = new Map<string, string>();
   let planning = false;
@@ -313,6 +386,10 @@ function transcript(manager: SessionManager, cwd: string, data: string) {
       entry.message.role === "assistant"
     )
       plans.add(entry.id);
+    if (entry.type === "custom" && entry.customType === attachmentKind) {
+      const info = entry.data as AttachmentInfo & { message: string };
+      if (info?.message) attachments.set(info.message, info);
+    }
     if (entry.type === "custom" && entry.customType === intentKind) {
       const intent = entry.data as Intent;
       planning = !!intent?.plan;
@@ -328,7 +405,7 @@ function transcript(manager: SessionManager, cwd: string, data: string) {
     entries.map((e) => e.message),
     cwd,
     data,
-    { entries, lines, delivered, plans },
+    { entries, lines, delivered, plans, attachments },
   );
   restoreReviews(branch, lines);
   return result;
@@ -368,6 +445,7 @@ type Run = {
   observe?: ReturnType<Link["observe"]>;
   compact?: boolean;
   images?: Picture[];
+  attachments?: AttachmentInfo;
   intent: Intent;
   body: string;
   token: string;
@@ -637,6 +715,17 @@ export class Work {
     } catch {}
     throw new Notice("成果已移动或无法访问，请打开工作目录重新定位。");
   }
+  openMaterial(id: string, name: string) {
+    const cwd = this.directory(id);
+    let file: string;
+    try {
+      file = target(cwd, name);
+      if (!lstatSync(file).isFile()) throw Error();
+    } catch {
+      throw new Notice("材料已移动或无法访问，请重新添加。");
+    }
+    return file;
+  }
   exitGoal(id: string, goalId: string) {
     const item = this.lookup(id);
     if (!goalId || this.active.has(id)) throw new Notice("请先停止当前任务");
@@ -890,7 +979,11 @@ export class Work {
       });
       throw e;
     }
+    const attachments = materials.length || images.length
+      ? { length: body.length, names: materials }
+      : undefined;
     const run: Run = {
+      attachments,
       startedAt: Date.now(),
       body,
       intent: options.compact
@@ -905,7 +998,7 @@ export class Work {
       stopped: false,
       messages: [
         ...transcript(manager, item.cwd, this.data),
-        ...(options.compact ? [] : [{ role: "你", text }]),
+        ...(options.compact ? [] : [userLine(text, item.cwd, images, attachments)]),
       ],
     };
     this.errors.delete(item.id);
@@ -1102,6 +1195,7 @@ export class Work {
       let bind =
         !run.compact && (mode.goal || mode.plan || readIntent(manager).plan);
 
+      let pendingAttachments = run.attachments;
       let rejectedPlans = 0;
       session.subscribe((event) => {
         if (
@@ -1123,6 +1217,20 @@ export class Work {
         }
         if (goal && event.type === "message_end") {
           goal.observe(event.message);
+        }
+        // Pi 在 message_end 通知返回后才写入用户条目。下一次事件核对刚写入的用户条目。
+        if (pendingAttachments && current.at(-1)?.role === "user") {
+          const entry = manager.getLeafEntry();
+          if (
+            entry?.type === "message" &&
+            isDeepStrictEqual(entry.message, current.at(-1))
+          ) {
+            manager.appendCustomEntry(attachmentKind, {
+              message: entry.id,
+              ...pendingAttachments,
+            });
+          }
+          pendingAttachments = undefined;
         }
         if (
           bind &&
@@ -1164,13 +1272,26 @@ export class Work {
               : event.type === "message_end"
                 ? "等待模型响应"
                 : "正在生成回复";
-          if (event.type === "message_end") current.push(event.message);
+          if (event.type === "message_end") {
+            if (pendingAttachments && event.message.role === "user") {
+              // 技能等可能改写输入，无法核对原文时保留整条消息。
+              const content = event.message.content;
+              const prompt =
+                typeof content === "string"
+                  ? content
+                  : content[0]?.type === "text" ? content[0].text : "";
+              if (!prompt.startsWith(text))
+                pendingAttachments = run.attachments = undefined;
+            }
+            current.push(event.message);
+          }
           const projected = project(
             current,
             item.cwd,
             this.data,
             undefined,
             mode.plan,
+            run.attachments,
           );
           hasProgress ||=
             !!goal || projected.some((line) => line.commentary || line.tool);

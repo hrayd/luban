@@ -34,25 +34,21 @@ async function copy(name: string, bytes: Buffer) {
 }
 
 // The renderer can return a selection token, never a path for shell.openPath.
+// Host 已按会话校验过路径，这里只负责安全打开策略。
+async function safeOpen(path: string) {
+  // Script associations can execute files on some systems.
+  if (/\.(png|jpe?g|xlsx|docx|pdf|txt|md|markdown|csv|log|json)$/i.test(path))
+    return open(path);
+  if (process.platform === "darwin") {
+    await promisify(execFile)("/usr/bin/open", ["-t", path]);
+    return {};
+  }
+  return open(await copy(basename(path) + ".txt", await readFile(path)));
+}
 export async function material(
   input: MaterialRequest,
 ): Promise<MaterialResult> {
-  if (input.action === "preview") {
-    const { data, mimeType } = input.picture;
-    const png = mimeType === "image/png";
-    if (
-      typeof data !== "string" ||
-      !(png
-        ? data.startsWith("iVBORw0KGgo")
-        : mimeType === "image/jpeg" && data.startsWith("/9j/"))
-    )
-      return { error: "无法读取图片。" };
-    const path = await copy(
-      png ? "截图.png" : "截图.jpg",
-      Buffer.from(data, "base64"),
-    );
-    return open(path);
-  }
+  if (input.action === "open-file") return safeOpen(input.path);
   if (input.action === "open") {
     const original = originals.get(input.token);
     if (!original) return { error: "原件不可用，请重新添加。" };
@@ -60,14 +56,7 @@ export async function material(
     const stat = await lstat(path);
     if (!stat.isFile() || stat.dev !== dev || stat.ino !== ino)
       return { error: "原件已更换，请重新添加。" };
-    // Script associations can execute files on some systems.
-    if (/\.(png|jpe?g|xlsx|docx|pdf|txt|md|markdown|csv|log|json)$/i.test(path))
-      return open(path);
-    if (process.platform === "darwin") {
-      await promisify(execFile)("/usr/bin/open", ["-t", path]);
-      return {};
-    }
-    return open(await copy(basename(path) + ".txt", await readFile(path)));
+    return safeOpen(path);
   }
   if (input.action === "choose") {
     const result = await dialog.showOpenDialog({

@@ -162,7 +162,8 @@ test("Web entry keeps project and drafts safe after closing desktop", async ({ p
   }
 });
 test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
-  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "luban-")));
+  writeFileSync(join(dir, "test-enable-cli"), "");
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
   });
@@ -185,7 +186,9 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     await desktop.locator(".modelForm button[type=submit]").click();
     await expect(desktop.locator('button.model[title*="仅本次"]')).toBeVisible();
     await expect(desktop.locator("textarea")).toHaveValue("整理会议");
+    const sent = desktop.waitForResponse("**/api/send");
     await desktop.getByRole("button", { name: "发送" }).click();
+    const { id } = await (await sent).json();
     await expect(desktop.getByText("纪要已生成")).toBeVisible();
     await expect(desktop.locator("textarea")).toBeFocused();
     await desktop.keyboard.type("next");
@@ -210,6 +213,13 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     await expect.poll(() => app.evaluate(() => global.opened)).toBe(cwd);
     await web.reload();
     await expect(web.getByText("纪要已生成")).toHaveCount(1);
+    for (const client of [desktop, web])
+      await expect(client.locator(".messageAttachments .filename")).toHaveText("会议.txt");
+    const shown = await promisify(execFile)(process.execPath, ["dist/cli/main.cjs", "show", id], {
+      env: { ...process.env, LUBAN_DATA: dir },
+      timeout: 10000,
+    });
+    expect(shown.stdout.match(/材料：会议\.txt/g)).toHaveLength(1);
     expect(web.url()).not.toContain("#");
     await web.locator("textarea").fill("继续");
     await web.getByRole("button", { name: "发送" }).click();
@@ -579,6 +589,105 @@ test("composer follows the bottom, preserves reading position and sends only vis
   }
 });
 
+test("message attachments render as read-only cards and open or restore without placeholders", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-msg-att-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    await app.firstWindow();
+    const png = readFileSync("tests/fixtures/inventory.png").toString("base64");
+    const model = { id: "sample", provider: "demo", model: "demo", vision: true };
+    const entry = { id: "example", title: "附件", cwd: dir };
+    await page.route("**/api/state*", async (r) => {
+      const response = await r.fetch();
+      const state = await response.json();
+      state.connection = { ...model, choices: [model], configured: true };
+      state.history = [entry];
+      if (r.request().url().includes("?id="))
+        state.view = {
+          ...entry,
+          connectionId: model.id,
+          running: false,
+          messages: [
+            {
+              role: "你",
+              text: "对比材料与图片\n\n[Image converted from image/png to image/jpeg.]",
+              restoreLength: "对比材料与图片".length,
+              completed: true,
+              outcome: "已停止。请核对已写文件。",
+              attachments: [
+                { kind: "file", name: "项目会议记录与工作进展说明.md" },
+                { kind: "image", mimeType: "image/png", data: png },
+                { kind: "image", mimeType: "image/png", data: png },
+              ],
+            },
+          ],
+        };
+      await r.fulfill({ response, json: state });
+    });
+    const opened: object[] = [];
+    for (const path of [
+      "**/api/material/history-image",
+      "**/api/material/history-open",
+      "**/api/material/open",
+    ])
+      await page.route(path, async (r) => {
+        opened.push({ path: r.request().url(), body: r.request().postDataJSON() });
+        return r.fulfill({ json: {} });
+      });
+    await page.goto(await browserTicket(app));
+    await page.locator(".sessionRow").first().click();
+    const cards = page.locator(".messageAttachments .attachment");
+    // 正文之后文档在前、图片在后；只读，无移除按钮；无占位或多余提示。
+    await expect(page.locator("article")).toContainText("[Image converted from image/png to image/jpeg.]");
+    await expect(cards).toHaveCount(3);
+    await expect(cards.locator(".filename span").first()).toHaveText(
+      "项目会议记录与工作进展说明.md",
+    );
+    await expect(cards.nth(1).locator("img.picture")).toBeVisible();
+    await expect(cards.nth(2).locator("img.picture")).toBeVisible();
+    await expect(page.locator(".messageAttachments .detach")).toHaveCount(0);
+    await expect(page.locator("article")).not.toContainText("[图片]");
+    await expect(page.locator("article small")).toHaveCount(0);
+    // 点击打开：文档按会话与文件名交给系统；图片在应用内弹窗预览，不再走系统工具。
+    await cards.nth(0).locator("button.preview").click();
+    await expect.poll(() => opened.length).toBe(1);
+    expect(opened[0]).toEqual({
+      path: expect.stringContaining("/api/material/history-open"),
+      body: { id: "example", name: "项目会议记录与工作进展说明.md" },
+    });
+    const lightbox = page.locator("dialog.lightbox");
+    await cards.nth(1).locator("button.preview").click();
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox.locator("img")).toHaveAttribute(
+      "src",
+      `data:image/png;base64,${png}`,
+    );
+    await lightbox.getByRole("button", { name: "关闭" }).click();
+    await expect(lightbox).toBeHidden();
+    // 蒙层外点击同样关闭。
+    await cards.nth(2).locator("button.preview").click();
+    await expect(lightbox).toBeVisible();
+    await page.mouse.click(8, 8);
+    await expect(lightbox).toBeHidden();
+    expect(opened).toHaveLength(1);
+    // 恢复到输入框：正文与材料卡回到输入框，可再次移除发送。
+    const editor = page.locator("textarea");
+    await page.getByText("恢复到输入框").click();
+    await expect(editor).toHaveValue("对比材料与图片");
+    await expect(page.locator(".composer .filename span")).toHaveText([
+      "项目会议记录与工作进展说明.md",
+      "图片1.png",
+      "图片2.png",
+    ]);
+    await page.getByRole("button", { name: "移除 项目会议记录与工作进展说明.md" }).click();
+    await expect(page.locator(".composer .attachment")).toHaveCount(2);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Web reload restores separate drafts, project and large picture in this tab", async ({
   page,
   context,
@@ -910,8 +1019,17 @@ test("selected and pasted screenshots stay local for a text model", async () => 
     const send = page.getByRole("button", { name: "发送" });
     await expect(send).toBeDisabled();
     await expect(page.getByText(/当前模型不支持图片/)).toBeVisible();
+    // 图片预览不再切出应用，改为应用内弹窗。
+    const lightbox = page.locator("dialog.lightbox");
     await page.getByRole("button", { name: "打开 inventory.png" }).click();
-    await expect.poll(() => app.evaluate(() => global.opened)).toBe(realpathSync("tests/fixtures/inventory.png"));
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox.locator("img")).toHaveAttribute(
+      "src",
+      /^data:image\/png;base64,/,
+    );
+    await lightbox.getByRole("button", { name: "关闭" }).click();
+    await expect(lightbox).toBeHidden();
+    await expect.poll(() => app.evaluate(() => global.opened)).toBe(undefined);
     await page.getByRole("button", { name: "移除图片" }).click();
     await expect(send).toBeEnabled();
     await page.locator("textarea").evaluate((el, data) => {
@@ -920,8 +1038,11 @@ test("selected and pasted screenshots stay local for a text model", async () => 
       el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
     }, readFileSync("tests/fixtures/inventory.png").toString("base64"));
     await page.getByRole("button", { name: "打开 截图.png" }).click();
-    await expect.poll(() => app.evaluate(() => global.opened)).toContain("截图.png");
-    expect(readFileSync(await app.evaluate(() => global.opened))).toEqual(readFileSync("tests/fixtures/inventory.png"));
+    await expect(lightbox.locator("img")).toBeVisible();
+    // 蒙层外点击关闭；全程未调用系统工具，图片保持本地。
+    await page.mouse.click(8, 8);
+    await expect(lightbox).toBeHidden();
+    expect(await app.evaluate(() => global.opened)).toBe(undefined);
     await expect(send).toBeDisabled();
     await expect(page.locator("textarea")).toHaveValue("描述截图");
     await page.getByRole("button", { name: "移除图片" }).click();

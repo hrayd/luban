@@ -8,7 +8,11 @@ import { RunStatus } from "./RunStatus.js";
 import { SessionTitle } from "./SessionTitle.js";
 import { projectName } from "./project-name.js";
 import { CommandInput } from "./CommandInput.js";
-import type { ComposerMode, WebTarget } from "../../packages/protocol/index.js";
+import type {
+  ComposerMode,
+  WebTarget,
+  LineAttachment,
+} from "../../packages/protocol/index.js";
 import { defaultFolder as preview } from "../default-folder.js";
 import {
   connect,
@@ -24,6 +28,7 @@ import { SessionOptions } from "./SessionOptions.js";
 import { ContextMeter } from "./ContextMeter.js";
 import { Icon } from "./Icon.js";
 import { Messages } from "./Message.js";
+import { Lightbox } from "./Lightbox.js";
 import { Settings } from "./Settings.js";
 import { createRoot } from "react-dom/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -142,6 +147,9 @@ function Desk() {
   const images = pictures[draftKey];
   const hasImages = !!images?.length;
   const [modes, setModes] = useState<Record<string, ComposerMode>>({});
+  const [lightbox, setLightbox] = useState<
+    { src: string; name: string } | null
+  >(null);
   const activeGoal = state?.view?.goalId;
   const localMode = modes[draftKey];
   const mode: ComposerMode = {
@@ -742,14 +750,52 @@ function Desk() {
               lines={v.messages}
               blocked={!!draft || hasImages || !!files?.length}
               open={(path) => act("open", { path })}
+              openAttachment={(a) =>
+                a.kind === "image"
+                  ? setLightbox({
+                      src: `data:${a.mimeType};base64,${a.data}`,
+                      name: a.mimeType === "image/png" ? "图片.png" : "图片.jpg",
+                    })
+                  : request("/material/history-open", {
+                      id: v.id,
+                      name: a.name,
+                    }).catch((e) => set({ error: String(e) }))
+              }
               restore={
                 !v.running
                   ? (m) => {
-                      type(
-                        m.image
-                          ? m.text.replace(/(?: \[图片\])+$/, "")
-                          : m.text,
+                      const docs = (m.attachments ?? []).filter(
+                        (a): a is Extract<LineAttachment, { kind: "file" }> =>
+                          a.kind === "file",
                       );
+                      const pics = (m.attachments ?? []).filter(
+                        (a): a is Extract<LineAttachment, { kind: "image" }> =>
+                          a.kind === "image",
+                      );
+                      type(m.text.slice(0, m.restoreLength));
+                      if (docs.length)
+                        setImports((old) => ({
+                          ...old,
+                          [draftKey]: [
+                            ...(old[draftKey] ?? []),
+                            ...docs.map((a) => ({ name: a.name, id: v.id })),
+                          ],
+                        }));
+                      if (pics.length)
+                        attach((old) => ({
+                          ...old,
+                          [draftKey]: [
+                            ...(old[draftKey] ?? []),
+                            ...pics.map((a, i) => ({
+                              name:
+                                "图片" +
+                                (pics.length > 1 ? i + 1 : "") +
+                                (a.mimeType === "image/png" ? ".png" : ".jpg"),
+                              mimeType: a.mimeType,
+                              data: a.data,
+                            })),
+                          ],
+                        }));
                       set({
                         error:
                           "原请求已恢复，请核对材料和发送目标。未发送的编辑仅保留在本页。",
@@ -900,6 +946,12 @@ function Desk() {
               images={images}
               busy={busy}
               error={(error) => set({ error })}
+              viewImage={(item) =>
+                setLightbox({
+                  src: `data:${item.mimeType};base64,${item.data}`,
+                  name: item.name,
+                })
+              }
               remove={(item) => {
                 if ("mimeType" in item)
                   attach((old) => ({
@@ -1043,6 +1095,7 @@ function Desk() {
           </div>
         </footer>
       </section>
+      <Lightbox image={lightbox} onClose={() => setLightbox(null)} />
     </main>
   );
 }

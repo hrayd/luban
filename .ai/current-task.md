@@ -6,7 +6,7 @@
 
 **下一步**　[C08 本机复验](#c08-recheck) 已通过。C07 已取得 Windows 安装包，待按[构建指南](../docs/0.1.0/windows-build.md)补核源码提交、构建环境、随包资源和许可。C06 记录实际设备与系统要求，[C09 双平台公开下载已核验](#rc1-release)，待补齐安装说明，C10 交接。
 
-**临时专项**　[会话自动标题](#auto-title) 已通过隔离验收，Web 与 Host 已更新，原页显示待确认。[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。两者后续候选构建需纳入回归。
+**临时专项**　[会话自动标题](#auto-title) 已通过隔离验收，Web 与 Host 已更新，原页显示待确认。[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。前两者后续候选构建需纳入回归。[会话附件展示](#attachment-display) ATT-01–ATT-04 及审查修复已通过隔离验收。Pi 提示原样显示，新消息按附件记录展示文档卡。待重启开发版后目检旧会话、应用内图片预览和文档打开。
 
 **最近验收**　[C08 提交前复审](#c08-review) 通过。[C01–C05 提交前复审](#candidate-review) 完成。[C04 本机整包回归](#candidate-c04) 32/32，[C05 安装说明草稿](../docs/0.1.0/download.md) 已备。
 
@@ -167,7 +167,7 @@
 
 [Plan 与 Goal 首批 22/22](#plan-goal-tasks) · [Goal 优化 8/8](#goal-refinement) · [Plan 优化 9/9](#plan-refinement) · [整体审查](#pg-final-review) · [完整回归](#pg-full-e2e)
 
-[Pi 提示 4/4](#pi-prompt) · [通用推理 3/3](#model-options) · [Coding 质量 5/5](#coding-quality) · [Coding 首批 5/6](#coding-first) · [办公 A 5/6](#office-tools) · [第二轮体验 10/10](#round-2-improvements)
+[Pi 提示 4/4](#pi-prompt) · [通用推理 3/3](#model-options) · [Coding 质量 5/5](#coding-quality) · [Coding 首批 5/6](#coding-first) · [办公 A 5/6](#office-tools) · [第二轮体验 10/10](#round-2-improvements) · [会话附件展示 ATT-01–04](#attachment-display)
 
 <a id="auto-title"></a>
 ### 会话自动标题 · TITLE-01
@@ -176,6 +176,22 @@
 - 完整标题验证后保存，项目、最近和页头按生成时间逐字呈现，每字约 65 毫秒，最长 900 毫秒。减少动态效果、手动改名和重新加载直接显示。无新增常驻说明。Pi 差异 S05。
 - 类型检查、Web 构建通过。session-title、work、host、network、trust、p3 六组 48/48。模拟连接覆盖标题先后返回、主对话隔离、改名、删除、关闭、失败、工具调用拒绝和持久化。后台 `pnpm e2e -g "one key enables multiple remote models"` 1/1，捕获侧栏与页头同步的中间字串，切换模型续作保留标题。
 - 空闲时已执行 `pnpm dev:host`，16888 返回新版资源。确认无当前输入草稿后刷新 Edge 原标签页，连接已建立，截图空白，未确认实际显示。下一步人工核对真实模型标题质量与原页效果，后续集中回归覆盖。未打包。
+
+<a id="attachment-display"></a>
+### 会话附件展示 · ATT-01–ATT-04 已通过隔离验收
+
+[实施计划](../docs/0.1.0/attachment-display-plan.md)。用户反馈粘贴图片或文档后消息区只剩 ` [图片]` 占位与 `材料：<名>` 文本，要求与输入框材料卡一致并可打开。
+
+- 已确认图片确实发给模型：Host 校验后经 `session.prompt` 传入 Pi，Pi 缩放后拼入 user content 并持久化 JSONL；`[图片]` 仅为投影占位。文档在导入时已写入 cwd，发送仅追加材料名文本行。侧栏标题为自动摘要，不改。
+- 任务 ATT-01 Host 投影与协议（已通过）、ATT-02 消息区材料卡、ATT-03 打开、ATT-04 回归收尾，验收条件见计划。独立计数，主计划不变。实施时按 AGENTS.md 分级验证，端到端用隔离数据。
+
+**ATT-01 · 已通过**　协议去掉 `Line.image`，新增 `LineAttachment`（图片带 base64 与会话内定位 `[用户消息序号, 图序号]`，文档带文件名）；`MaterialRequest` 新增 `open-file`。`project()` 去掉 ` [图片]` 占位，用户行只收集正文，尾部 `材料：<名>` 行仅当指向 cwd 内存在文件时升级为文档卡，文档在前、图片在后；运行中乐观行与落盘投影定位一致。`toolResult` 图片投影不变。Work 新增 `openMaterial`（target 校验后返回路径）与 `historyImage`（按定位从分支重读已持久化图片）；server 新增 `/api/material/history-image`、`/api/material/history-open`；desktop `material()` 提取 `safeOpen` 并支持 `open-file`。单测 20/20：多图顺序与内容、图文混合顺序、手写材料行保留、文件移走后退回文本、旧会话 JSONL 渲染（含 toolResult 图片不变）、steer 补充无附件。
+
+**ATT-02 · 已通过**　消息区新增只读材料卡：复用输入框 `.attachment` 样式，无移除按钮；置于正文之后，顺序正文、文档卡、图片卡；图片直接渲染 JSONL 内 base64 缩略图，文档显示扩展名徽标与文件名，多图编号、长名省略、悬浮全名。新增 `.messageAttachments` 右对齐可换行，窄屏随容器收窄；纯附件消息不再渲染空气泡。「恢复到输入框」改为附件驱动：正文回填、文档回到材料区（携带会话 id，无 token 时按会话与名打开）、图片以持久化 base64 回填可编辑重发；不再用正则剥离占位，`请重新选择图片` 提示随 `Line.image` 一并移除。
+
+**ATT-03 · 已通过**　图片：`/api/material/history-image` 经 `Work.historyImage` 按定位从分支取出已持久化图片，复用现有 preview 临时副本分支（字节即 JSONL base64 解码）后交系统默认程序打开。文档：`/api/material/history-open` 经 `Work.openMaterial`（`target()` 路径校验）后走 `safeOpen` 安全策略（白名单直开，macOS `open -t`，其他平台文本副本）。受控单测：合法文件返回 realpath，`../` 越界与缺失文件统一提示不泄露路径，图片序号越界提示重发；临时副本分支未改，沿用既有验收。真实系统默认应用体验留待人工。
+
+**ATT-04 · 已通过（隔离范围）**　`pnpm build`（tsc + web 构建）通过；`work.test.ts` 21/21，`host/outcome/session-title` 22/22；后台定向 e2e 4/4：新增「消息区只读卡、无占位无多余提示、图文顺序、点击打开定位正确、恢复回输入框可移除重发」，连同既有 composer 附件滚动、Web 刷新草稿恢复、round two 恢复回归通过。未打包，未调用真实模型。待人工：重启开发版后目检旧会话真实渲染、深浅主题与窄屏观感、图片临时副本与文档实际打开体验。
 
 ### 历次进度快照
 
@@ -1336,3 +1352,57 @@ Windows 候选与环境待定。macOS 仅 Apple Silicon（arm64），[本地 DMG
 **验证**　无头 Chrome 用新构建样式复核 230/320/1512px 三档：长标题、短标题、无状态行的图标均在按钮内可见，无状态行不受影响。类型检查、Web 构建通过。未打包，未调用真实模型。
 
 **接续**　用户刷新页面后目检运行中图标。独立于 P4.2，不改变主计划计数。
+
+**2026-12-31 · ATT-00 · 计划已建**
+
+**本步**　用户反馈粘贴图片或文档后消息区只剩 ` [图片]` 占位。核查确认图片确实发给模型：Host 校验后经 `session.prompt` 传入 Pi，Pi 按模型 limits 缩放后拼入 user content 并持久化会话 JSONL；`[图片]` 仅为 work.ts 投影占位，文档在导入时已写入 cwd，发送仅追加材料名文本行。已建立[实施计划](../docs/0.1.0/attachment-display-plan.md)（ATT-01–ATT-04）并登记[专项](#attachment-display)。
+
+**验证**　仅代码与设计核查，无代码变更。
+
+**接续**　用户在新会话按计划实施，从 ATT-01 开始。
+
+**2026-12-31 · ATT-01 · 已通过**
+
+**本步**　按[实施计划](../docs/0.1.0/attachment-display-plan.md)实施 Host 投影与协议。协议：去掉 `Line.image`，新增 `LineAttachment`（图片带 base64 与 `[用户消息序号, 图序号]` 定位；文档带文件名），`MaterialRequest` 新增 `open-file`。Host：`project()` 去掉 ` [图片]` 占位；用户行尾部 `材料：<名>` 行仅当指向 cwd 内存在文件时升级为文档卡（文档在前、图片在后），手写或其他材料行保留原文；运行中乐观行与落盘投影定位一致；`toolResult` 图片投影不变。新增 `Work.openMaterial`、`Work.historyImage` 与 `/api/material/history-image`、`/api/material/history-open`；desktop `material()` 提取 `safeOpen` 策略并支持 `open-file`。未改发送路径、图片校验、Pi 调用与侧栏标题。
+
+**验证**　类型检查仅剩 Web 端待改的两处 `Line.image` 引用（ATT-02）；`tests/work.test.ts` 20/20：多图顺序与内容、图文混合顺序、手写材料行保留、文件移走退回文本、旧会话 JSONL 渲染（含 toolResult 图片不变）、steer 补充无附件。未打包，未调用真实模型。
+
+**接续**　ATT-02 消息区材料卡，同次消除 Web 两处 `Line.image` 引用并改 restore 为附件驱动。
+
+**2026-12-31 · ATT-02–ATT-04 · 已通过隔离验收**
+
+**本步**　ATT-02：消息区新增只读材料卡（复用输入框样式，无移除按钮，正文→文档→图片，多图编号、长名省略）；`Line.image` 及 `请重新选择图片` 提示移除；「恢复到输入框」改为附件驱动，文档携带会话 id 回填材料区（无 token 时按会话与名打开），图片以持久化 base64 回填。ATT-03：图片经 `history-image` 复用 preview 临时副本分支打开，文档经 `history-open` + `safeOpen` 安全策略打开；受控单测覆盖合法路径、越界拒绝、缺失提示与序号越界。ATT-04：回归与收尾，未动发送链路、Host 图片校验、Pi 调用与侧栏标题，无新增常驻提示。
+
+**验证**　`pnpm build` 通过；`work.test.ts` 21/21（新增 openMaterial/historyImage 受控用例）；`host/outcome/session-title` 22/22；后台定向 e2e 4/4（新增消息卡用例 + composer 滚动、Web 刷新、round two 恢复回归）。隔离数据，未打包，未调用真实模型。
+
+**接续**　人工验收：本改动含 Electron 主进程（materials.cts），需从托盘/菜单退出开发版后重新 `pnpm dev:web` 才生效；随后目检旧会话渲染、深浅主题与窄屏观感、图片临时副本与文档实际打开体验。集中回归纳入本专项 e2e 用例。主计划计数不变。
+
+**2026-12-31 · 附件展示 · 用户报告旧会话无图片，排查为旧标签页**
+
+**本步**　用户报告历史会话与新会话均无图片卡但 ` [图片]` 已消失。排查：用户已重启开发版（16:41:05，dist/host 16:41:04 先于进程启动，Host 为新版）；用真实会话数据隔离副本经 dist/host 投影验证，旧会话两张 PNG 与新会话 JPEG 均正确产出附件定位；服务端口返回的 index.html 引用新 bundle。结论：用户标签页仍是重启前加载的旧前端包，重连不重载 JS，旧 UI 忽略 attachments 字段，新 Host 不再输出占位，两者叠加恰好呈现该症状。无代码改动。已清理含用户会话的临时副本。
+
+**接续**　用户刷新原标签页（或从开发版菜单重新打开）后复验旧会话与新会话图片卡、点击打开与恢复。
+
+**2026-12-31 · 附件展示 · 剥除 Pi 图片提示的展示残留**
+
+**本步**　用户刷新后图片卡正常，但消息尾部出现 `[Image: original …, displayed at …. Multiply coordinates by …]` 类英文提示。定位：Pi `agent-session.js` 在落盘前归一化图片（缩放/转换/丢弃）并向用户消息末尾追加机器可读提示（`formatDimensionNote` 等），属原生持久化行为；按差异清单「图片自动缩放仍由 Pi 负责」不覆盖原生。修复限于展示层：`project()` 用户分支新增 `stripImageHints`，仅剥除尾部匹配三种 Pi 提示格式（缩放尺寸、格式转换、图片舍弃）的行，持久化内容与发给模型的内容不变；剥除后再走 `splitMaterialTail`，修复了提示行压在「材料：」行之后导致文档卡无法升级的顺序问题。正文中部的同形文本视为用户手写保留。未动发送链路、Pi 调用与差异清单（无新增差异）。
+
+**验证**　`npx tsc --noEmit` 通过；`work.test.ts` 22/22（新增用例：尾部转换＋缩放提示剥除后材料行仍升级卡片、中部同形文本保留）；`host/outcome/session-title` 合计 44/44；`npx tsc` 已刷新 dist/host。未跑 e2e（纯 Host 展示，既有消息卡用例覆盖渲染链路）。
+
+**接续**　仅改 Host：用户在开发版运行且空闲时执行 `pnpm dev:host` 热重启 Host 后复验（旧会话与本次对话中的提示行应消失，图片卡不受影响）。本轮对话经由本地 Host 运行，助手未代为重启。集中回归项不变。
+
+**2026-12-31 · 附件展示 · 图片预览改为应用内 Modal（用户裁决）**
+
+**本步**　用户裁决：图片点击不再切出系统查看器，改为应用内 Modal（蒙层外点击、关闭按钮、Esc 关闭）；文档打开仍走系统安全策略。新增 `Lightbox`（原生 dialog::backdrop，复用现有弹窗模式），消息卡与输入框图片预览均直接用已有 base64 弹窗，无 Host 往返；文档卡仍走 history-open。随之移除不再使用的图片系统打开链路：`/api/material/history-image` 路由、`Work.historyImage`、materials.cts 的 preview 分支与协议 `preview` 动作、`/api/material/open` 的 picture 分支及 14MB bodyLimit。ATT-03 验收中「图片经临时副本系统打开」的机制按此裁决替换，打开体验验收项相应改为应用内预览。未动发送链路、Host 图片校验与 Pi 调用，无新增常驻提示。
+
+**验证**　`npx tsc --noEmit` 通过；`work.test.ts` 22/22（openMaterial 用例去掉 historyImage 部分）；`host/outcome/session-title` 44/44；定向 e2e 5/5：消息附件卡用例改为断言弹窗可见/关闭且无 history-image/open 请求，截图本地化用例改为断言弹窗且不触发系统打开，另 composer 滚动、Web 刷新、round two 回归通过。隔离数据，未打包。
+
+**接续**　Web＋Host 均改：退出开发版后重新 `pnpm dev:web`（或先 `pnpm dev:host` 再刷新标签页）后目检：消息卡与输入框图片点击弹层、深浅主题下蒙层对比度、大图缩放观感。集中回归纳入本专项两个 e2e 用例。
+
+**2026-12-31 · 会话附件审查修复 · 隔离复验通过**
+
+**裁决与影响**　按用户要求撤销图片提示过滤。缩放、格式转换、丢弃提示和同形手写文本均保留。原 ATT-01 按文件存在猜测附件的规则会误伤正文，改为新消息通过 Pi custom 条目记录用户消息 ID、正文长度及文档名，逐份校验材料，只有缺失或不可用的文档回退为原文。无明确记录的旧会话保留材料行，图片仍按内容块展示，不迁移历史。新消息恢复时按已记录的输入边界回填，避免重复发送 Pi 追加的文本。CLI 展示文件名，移除应用内预览已不使用的图片序号。Pi 差异清单 S01、S04 已同步。
+
+**问题与复验**　首轮双端刷新及历史回读检查发现按首条事件绑定不稳定，改为在 Pi 写入后核对最近的用户消息再绑定。pnpm typecheck、构建、git diff --check 通过。work、goal、host、outcome、session-title 共 72/72，含损坏 PNG 触发 Pi 原生丢弃、同名手写行、多材料末项移走、补充消息与旧历史。后台定向 e2e 5/5，覆盖桌面发送、Web 刷新和 CLI show 文件名，消息与输入框预览、恢复、附件发送和滚动。隔离目录及受控模型，未打包，未跑完整回归。
+
+**接续**　运行中的 Electron 早于本批主进程材料改动，未中断用户环境。待空闲并保留草稿后从菜单退出、pnpm dev:web，刷新原标签页目检。集中回归纳入上述用例，主计划计数不变。

@@ -8,6 +8,8 @@ export type Material = {
   token?: string;
   thumbnail?: string;
   excerpt?: string;
+  /** 从会话历史恢复、无原件 token 时按会话与文件名打开。 */
+  id?: string;
 };
 export type ImageMaterial = Material & Picture;
 
@@ -15,12 +17,14 @@ export function Attachments({
   files,
   images,
   remove,
+  viewImage,
   busy,
   error,
 }: {
   files: Material[];
   images?: ImageMaterial[];
   remove: (item: Material) => void;
+  viewImage: (item: ImageMaterial) => void;
   busy: boolean;
   error: (message: string) => void;
 }) {
@@ -43,12 +47,21 @@ export function Attachments({
               className="preview"
               aria-label={"打开 " + item.name}
               title={item.name}
-              onClick={() =>
-                request(
-                  "/material/open",
-                  item.token ? { token: item.token } : { picture: item },
-                ).catch((e) => error(String(e)))
-              }
+              onClick={() => {
+                if (image) {
+                  viewImage(item);
+                  return;
+                }
+                const open = item.token
+                  ? request("/material/open", { token: item.token })
+                  : item.id
+                    ? request("/material/history-open", {
+                        id: item.id,
+                        name: item.name,
+                      })
+                    : undefined;
+                open?.catch((e) => error(String(e)));
+              }}
             >
               {src ? (
                 <img className={image ? "picture" : ""} src={src} alt="" />
