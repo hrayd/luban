@@ -47,6 +47,7 @@ export type Pending = {
   reason: string;
 };
 export type View = Entry & {
+  checkCertificate?: boolean;
   goalId?: string;
   planning?: boolean;
   permission?: ComposerMode["permission"];
@@ -63,7 +64,16 @@ export type View = Entry & {
   pending?: Pending;
   error?: string;
 };
+export type CertificateInfo = {
+  host: string;
+  issuer: string;
+  expires: string;
+  fingerprint: string;
+  trusted: boolean;
+};
 export type Config = {
+  allowHttp?: boolean;
+  pin?: string;
   provider: string;
   model: string;
   baseUrl: string;
@@ -82,6 +92,9 @@ export type ModelOption = {
 export type ThinkingLevel =
   "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type Preset = {
+  allowHttp?: boolean;
+  pin?: string;
+  secure?: boolean;
   thinking?: ThinkingLevel;
   thinkingOverridden?: boolean;
   levels?: ThinkingLevel[];

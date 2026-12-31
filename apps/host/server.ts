@@ -175,6 +175,13 @@ export async function listen(
     return { path: installCli(options.cli) };
   });
   api.get("/api/catalog", async () => providers);
+  api.post<{ Body: { config?: Config; edit?: string } }>(
+    "/api/certificate",
+    async ({ body }) => {
+      if (!link) throw Error();
+      return link.certificate(body.config, body.edit);
+    },
+  );
   api.post<{ Body: { key: string; config?: Config; edit?: string } }>(
     "/api/models",
     async ({ body }) => {
@@ -190,7 +197,7 @@ export async function listen(
       config?: Config;
       models?: ModelOption[];
       edit?: string;
-      action?: "default" | "remove" | "thinking";
+      action?: "default" | "remove" | "thinking" | "trust";
       thinking?: ThinkingLevel | null;
       id: string;
     };
@@ -205,20 +212,26 @@ export async function listen(
           link.members(id).map((m) => work?.stopConnection(m.id)),
         );
       const error =
-        action === "thinking"
-          ? await link.setThinking(id, req.body.thinking)
-          : action
-            ? await link.manage(id, action === "remove")
-            : req.body.models && (config || req.body.edit)
-              ? await link.configure(
-                  key,
-                  model,
-                  config,
-                  req.body.models,
-                  req.body.edit,
-                  (id) => !!work?.usesConnection(id),
-                )
-              : await link.configureOne(key, model, config);
+        action === "trust"
+          ? await link.updatePin(
+              id,
+              config?.pin ?? "",
+              (id) => !!work?.usesConnection(id),
+            )
+          : action === "thinking"
+            ? await link.setThinking(id, req.body.thinking)
+            : action
+              ? await link.manage(id, action === "remove")
+              : req.body.models && (config || req.body.edit)
+                ? await link.configure(
+                    key,
+                    model,
+                    config,
+                    req.body.models,
+                    req.body.edit,
+                    (id) => !!work?.usesConnection(id),
+                  )
+                : await link.configureOne(key, model, config);
       if (error) return res.code(400).send({ message: error });
       notify();
       return link.status();

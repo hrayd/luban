@@ -1,3 +1,4 @@
+import { changedCertificate, unknownCertificate, transport } from "./trust.js";
 import { isDeepStrictEqual } from "node:util";
 import type { ComposerMode } from "../../packages/protocol/index.js";
 import { backup, protectedMessage } from "../backup.js";
@@ -402,7 +403,10 @@ export class Work {
   get running() {
     return this.active.size > 0;
   }
-  private errors = new Map<string, string>();
+  private errors = new Map<
+    string,
+    string | { message: string; failedPin?: string }
+  >();
   constructor(
     private data: string,
     private parent: string,
@@ -646,6 +650,20 @@ export class Work {
     const messages =
       run?.messages ??
       (manager ? transcript(manager, item.cwd, this.data) : []);
+    const problem = this.errors.get(id);
+    const error = typeof problem === "object" ? problem.message : problem;
+    const checkCertificate =
+      typeof problem === "object" &&
+      !!item.connectionId &&
+      this.link?.find(item.connectionId)?.config.pin === problem.failedPin;
+    if (typeof problem === "object") {
+      const last = messages.findLast((m) => m.role === "你");
+      if (
+        last?.outcome === failures.network ||
+        last?.outcome === failures.unknown
+      )
+        delete last.outcome;
+    }
     return {
       ...this.history().find((e) => e.id === id)!,
       goalId: intent.goal?.id,
@@ -669,7 +687,8 @@ export class Work {
       activity: run?.stopped ? "正在停止，已写文件保留…" : run?.activity,
       pending: run?.review.pending,
       running: !!run,
-      error: this.errors.get(id),
+      error,
+      checkCertificate: checkCertificate || undefined,
     };
   }
   start(
@@ -884,19 +903,31 @@ export class Work {
     };
     this.errors.delete(item.id);
     this.active.set(item.id, run);
-    run.done = this.execute(
-      item,
-      manager,
-      run,
-      text,
-      key,
-      model,
-      allowTools,
-      mode,
-      options.compact ? undefined : options.trial,
-      connectionId && !options.trial
-        ? this.link?.thinkingOverride(connectionId)
-        : undefined,
+    const config = connectionId
+      ? this.link?.find(connectionId)?.config
+      : undefined;
+    run.done = transport.run(
+      {
+        origin: new URL(model.baseUrl).origin,
+        pin: config?.pin,
+        allowHttp: config?.allowHttp,
+        custom: !!config?.api,
+      },
+      () =>
+        this.execute(
+          item,
+          manager,
+          run,
+          text,
+          key,
+          model,
+          allowTools,
+          mode,
+          options.compact ? undefined : options.trial,
+          connectionId && !options.trial
+            ? this.link?.thinkingOverride(connectionId)
+            : undefined,
+        ),
     );
     this.notify();
     return item.id;
@@ -1221,6 +1252,18 @@ export class Work {
     } catch {
       this.errors.set(item.id, "任务未完成，请检查连接和工作目录。");
     } finally {
+      const certificateError = transport.getStore()?.error;
+      if (certificateError && !run.stopped)
+        this.errors.set(
+          item.id,
+          certificateError === changedCertificate ||
+            certificateError === unknownCertificate
+            ? {
+                message: certificateError,
+                failedPin: transport.getStore()?.pin,
+              }
+            : certificateError,
+        );
       run.review.close();
       try {
         if (run.session) item.usage = usage(run.session, manager);
@@ -1290,7 +1333,12 @@ export class Work {
           const prior = this.errors.get(item.id);
           this.errors.set(
             item.id,
-            [prior, "本轮核对未保存。"].filter(Boolean).join(" "),
+            [
+              typeof prior === "object" ? prior.message : prior,
+              "本轮核对未保存。",
+            ]
+              .filter(Boolean)
+              .join(" "),
           );
         }
       }

@@ -86,7 +86,9 @@ function select(id: string) {
 }
 function Desk() {
   const { state, error, offline, project } = useDesk();
-  const [settings, show] = useState<boolean | "add">(false),
+  const [settings, show] = useState<boolean | "add" | { certificate: string }>(
+      false,
+    ),
     [drafts, change] = useState<Record<string, string>>({}),
     [busy, wait] = useState(false);
 
@@ -567,6 +569,9 @@ function Desk() {
       <Settings
         state={state}
         add={settings === "add"}
+        certificateId={
+          typeof settings === "object" ? settings.certificate : undefined
+        }
         library={library}
         theme={theme}
         act={act}
@@ -826,6 +831,20 @@ function Desk() {
               v.error && (
               <strong className="outcome">
                 {v.error}
+                {v.checkCertificate &&
+                  info.choices.some(
+                    (m) => m.id === v.connectionId && m.secure,
+                  ) && (
+                    <button
+                      disabled={busy || offline}
+                      onClick={() => {
+                        closeDrawer();
+                        show({ certificate: v.connectionId! });
+                      }}
+                    >
+                      核对证书
+                    </button>
+                  )}
                 {submitted[v.id] && !draft && !hasImages && !files?.length && (
                   <button
                     onClick={() => {

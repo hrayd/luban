@@ -609,3 +609,60 @@
   cursor: pointer;
   margin-bottom: 10px;
 }
+
+.modelForm .connectionTrust {
+  margin-top: 14px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.connectionTrust label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  cursor: pointer;
+}
+.modelForm .connectionTrust input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.connectionTrust p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.connectionTrust label + p {
+  margin-left: 25px;
+}
+.connectionTrust details {
+  margin: 0;
+}
+.connectionTrust p + details {
+  margin: 8px 0 12px;
+}
+.connectionTrust code {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  user-select: all;
+}
+.connectionTrust code span {
+  display: inline-block;
+  max-width: 100%;
+}
+.connectionTrust button {
+  margin-top: 6px;
+  color: var(--blue);
+}
+.connectionInfo .checkServer {
+  margin-left: 6px;
+  color: var(--blue);
+  font-size: 13px;
+}
+.outcome button + button { margin-left: 12px; }

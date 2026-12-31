@@ -9,6 +9,7 @@ import type {
   Connection,
   Preset,
   Provider,
+  CertificateInfo,
   ModelOption,
 } from "../../packages/protocol/index.js";
 const protocols = [
@@ -33,6 +34,7 @@ const pages = [
 type SettingsProps = {
   state: State;
   add: boolean;
+  certificateId?: string;
   library: {
     skills: { name: string; description: string }[];
     warnings: string[];
@@ -48,6 +50,7 @@ type SettingsProps = {
 export function Settings({
   state,
   add,
+  certificateId,
   library,
   theme,
   act,
@@ -90,6 +93,7 @@ export function Settings({
             <Models
               info={state.connection}
               add={add}
+              certificateId={certificateId}
               running={!!state.view?.running}
               select={select}
               close={close}
@@ -230,19 +234,26 @@ const capabilityText = (value?: boolean) =>
 function Models({
   info,
   add,
+  certificateId,
   running,
   select,
   close,
   busy,
   wait,
-}: Pick<SettingsProps, "add" | "select" | "close"> & {
+}: Pick<SettingsProps, "certificateId" | "add" | "select" | "close"> & {
   info: Connection;
   running: boolean;
   busy: boolean;
   wait: (value: boolean) => void;
 }) {
   const [adding, expand] = useState(add || !info.choices.length);
-  const [editing, edit] = useState<string>();
+  const [editing, edit] = useState<string | undefined>(
+    () => info.choices.find((m) => m.id === certificateId && m.secure)?.group,
+  );
+  const reviewOnly =
+    !!certificateId &&
+    !!editing &&
+    info.choices.some((m) => m.id === certificateId && m.group === editing);
   const groups = new Map<string, Preset[]>();
   for (const m of info.choices) {
     const group = m.group ?? m.id!;
@@ -269,6 +280,7 @@ function Models({
       <ModelForm
         key={editing ?? "new"}
         existing={editing ? groups.get(editing) : undefined}
+        reviewOnly={reviewOnly}
         accounts={Array.from(groups.values(), (v) => v[0])}
         manage={edit}
         defaultId={info.id}
@@ -278,7 +290,7 @@ function Models({
         error={error}
         reset={() => warn("")}
         cancel={() => {
-          if (add || !info.choices.length) close();
+          if (reviewOnly || add || !info.choices.length) close();
           else {
             edit(undefined);
             expand(false);
@@ -306,6 +318,11 @@ function Models({
                 <div className="connectionMeta">
                   <span>{info.persistent ? "已保存" : "仅本次"}</span> ·{" "}
                   {first.host}
+                  {first.allowHttp
+                    ? " · HTTP"
+                    : first.pin
+                      ? " · 已信任证书"
+                      : ""}
                 </div>
               </div>
               <div className="connectionActions">
@@ -389,7 +406,18 @@ function Models({
   );
 }
 
+function Fingerprint({ value }: { value: string }) {
+  return (
+    <code>
+      {value.match(/.{1,24}/g)?.map((line, index) => (
+        <span key={index}>{line}</span>
+      ))}
+    </code>
+  );
+}
+
 function ModelForm({
+  reviewOnly,
   accounts,
   manage,
   existing,
@@ -401,6 +429,7 @@ function ModelForm({
   reset,
   cancel,
 }: {
+  reviewOnly: boolean;
   accounts: Preset[];
   manage: (group: string) => void;
   existing?: Preset[];
@@ -419,6 +448,20 @@ function ModelForm({
   const [custom, toggle] = useState(false);
   const [api, protocol] = useState(protocols[0][0]);
   const [address, url] = useState("");
+  const [allowHttp, allow] = useState(false);
+  const [certificate, present] = useState<CertificateInfo>();
+  const [pin, trust] = useState(account?.pin);
+  const [checking, checkingNow] = useState(false);
+  const [verified, markVerified] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+
+  const endpoint =
+    custom && URL.canParse(address) ? new URL(address) : undefined;
+  const http =
+    endpoint?.protocol === "http:" &&
+    !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+  const secure = account?.secure || endpoint?.protocol === "https:";
+  const pending = certificate && pin !== certificate.fingerprint;
   const [name, rename] = useState("");
   const [key, set] = useState("");
   const [rows, list] = useState<ModelOption[]>(
@@ -447,11 +490,32 @@ function ModelForm({
   }, []);
   const current = catalog.find((p) => p.source === source);
   const ready =
-    !!account ||
-    (!!key.trim() && (custom ? !!address.trim() && !!name.trim() : !!current));
+    (!http || allowHttp) &&
+    !pending &&
+    (!!account ||
+      (!!key.trim() &&
+        (custom ? !!address.trim() && !!name.trim() : !!current)));
   const config = custom
-    ? { name, baseUrl: address, api }
+    ? { name, baseUrl: address, api, allowHttp: http && allowHttp, pin }
     : { provider: source };
+  const destination = account
+    ? { edit: account.id, config: pin !== account.pin ? { pin } : undefined }
+    : { config, key };
+  async function checkCertificate() {
+    if (!secure) return true;
+    const info: CertificateInfo = await request(
+      "/certificate",
+      account ? { edit: account.id } : { config },
+    );
+    if (pin ? pin === info.fingerprint : info.trusted) {
+      if (!pin || reviewOnly) present(undefined);
+      return true;
+    }
+    trust(undefined);
+    present(info);
+    requestAnimationFrame(() => panel.current?.focus());
+    return false;
+  }
   function clearModels() {
     list([]);
     check([]);
@@ -461,6 +525,9 @@ function ModelForm({
     reset();
   }
   function clearKey() {
+    allow(false);
+    present(undefined);
+    trust(undefined);
     set("");
     clearModels();
   }
@@ -469,21 +536,38 @@ function ModelForm({
     if (!ids.includes(primary)) choose(ids[0] ?? "");
     reset();
   }
+  async function verifyServer() {
+    wait(true);
+    checkingNow(true);
+    markVerified(false);
+    notify("");
+    reset();
+    try {
+      markVerified(await checkCertificate());
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e));
+    } finally {
+      checkingNow(false);
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    if (reviewOnly) void verifyServer();
+  }, []);
   async function discoverModels() {
     if (!ready || busy) return;
     wait(true);
     fetching(true);
+    markVerified(false);
     notify("");
     reset();
     try {
-      const models: ModelOption[] = await request(
-        "/models",
-        account ? { edit: account.id } : { config, key },
-      );
+      if (!(await checkCertificate())) return;
+      const models: ModelOption[] = await request("/models", destination);
       if (!models.length) notify("没有发现可用的对话模型，可手动添加模型 ID。");
       else pick({ models, initial: models.map((m) => m.id) });
     } catch (e) {
-      notify(String(e));
+      notify(e instanceof Error ? e.message : String(e));
     } finally {
       fetching(false);
       wait(false);
@@ -506,7 +590,7 @@ function ModelForm({
   return (
     <form
       className="modelForm"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (busy || !ready || picker) return;
         if (entry.trim()) {
@@ -517,9 +601,14 @@ function ModelForm({
         const form = new FormData(e.currentTarget);
         const capability = (k: string) =>
           form.get(k) === "unknown" ? undefined : form.get(k) === "yes";
-        void save({
+        if (reviewOnly) {
+          if (certificate && pin === certificate.fingerprint)
+            await save({ action: "trust", id: account!.id, config: { pin } });
+          return;
+        }
+        await save({
           ...(account
-            ? { edit: account.id }
+            ? destination
             : {
                 key,
                 config: custom
@@ -539,7 +628,22 @@ function ModelForm({
         {account ? (
           <div className="connectionInfo">
             <h3>{account.provider}</h3>
-            <p>{account.host} · 使用已配置的 API Key</p>
+            <p>
+              {account.host}{" "}
+              {account.secure && !certificate && (
+                <button
+                  type="button"
+                  className="checkServer"
+                  onClick={verifyServer}
+                >
+                  {checking
+                    ? "验证中…"
+                    : verified
+                      ? "证书验证通过"
+                      : "验证服务器证书"}
+                </button>
+              )}
+            </p>
           </div>
         ) : (
           <>
@@ -608,6 +712,21 @@ function ModelForm({
                       }}
                     />
                   </label>
+                  {http && (
+                    <div className="connectionTrust">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={allowHttp}
+                          onChange={(e) => allow(e.target.checked)}
+                        />
+                        允许使用 HTTP 连接
+                      </label>
+                      <p>
+                        API Key 和会话内容将以明文传输，请仅在可信网络中使用。
+                      </p>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div>
@@ -673,119 +792,194 @@ function ModelForm({
                   : ""}
               </button>
             ))}
-        <div className="discoverBar">
-          <h3>
-            可用模型
-            {rows.length > 0 && (
-              <small>
-                已选 {checked.length} / {rows.length}
-              </small>
+        {(certificate || (!reviewOnly && account?.pin)) && (
+          <div className="connectionTrust" tabIndex={-1} ref={panel}>
+            {certificate ? (
+              <>
+                <b>
+                  {account?.pin && account.pin !== certificate.fingerprint
+                    ? "服务器证书已变更"
+                    : "无法验证服务器证书"}
+                </b>
+                <p>
+                  服务器　{certificate.host}
+                  <br />
+                  签发者　<bdi>{certificate.issuer}</bdi>
+                  <br />
+                  {"有效至　" +
+                    new Date(certificate.expires).toLocaleDateString("zh-CN")}
+                </p>
+                <details open>
+                  <summary>SHA-256 指纹</summary>
+                  <Fingerprint value={certificate.fingerprint} />
+                </details>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!pending}
+                    onChange={(e) => {
+                      trust(
+                        e.target.checked ? certificate.fingerprint : undefined,
+                      );
+                    }}
+                  />
+                  已核对指纹，信任此服务器证书
+                </label>
+                {!reviewOnly && account?.pin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      present(undefined);
+                      trust(account.pin);
+                    }}
+                  >
+                    保留原证书
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <details>
+                  <summary>
+                    {pin ? "已信任证书" : "保存后撤销信任"} · SHA-256 指纹
+                  </summary>
+                  <Fingerprint value={account!.pin!} />
+                </details>
+                <button
+                  type="button"
+                  onClick={() => {
+                    markVerified(false);
+                    trust(pin ? "" : account?.pin);
+                  }}
+                >
+                  {pin ? "撤销信任" : "取消撤销"}
+                </button>
+              </>
             )}
-          </h3>
-          <button type="button" disabled={!ready} onClick={discoverModels}>
-            {loading ? "获取中…" : "获取可用模型"}
-          </button>
-        </div>
-        {message && <p role="alert">{message}</p>}
-        {rows.length > 0 && (
-          <button
-            type="button"
-            className="modelSummary"
-            onClick={() => pick({ models: rows, initial: checked })}
-          >
-            <span>
-              {checked.length
-                ? checked.slice(0, 3).join("、") +
-                  (checked.length > 3 ? "…" : "")
-                : "尚未选择模型"}
-            </span>
-            选择模型 <Icon name="down" />
-          </button>
+          </div>
         )}
-        <div className="modelExtras">
-          {" "}
-          {!manual ? (
-            <button
-              className="manualToggle"
-              type="button"
-              onClick={() => {
-                showManual(true);
-                requestAnimationFrame(() => manualInput.current?.focus());
-              }}
-            >
-              <Icon name="plus" />
-              手动添加模型
+        {!reviewOnly && (
+          <div className="discoverBar">
+            <h3>
+              可用模型
+              {rows.length > 0 && (
+                <small>
+                  已选 {checked.length} / {rows.length}
+                </small>
+              )}
+            </h3>
+            <button type="button" disabled={!ready} onClick={discoverModels}>
+              {loading ? "获取中…" : "获取可用模型"}
             </button>
-          ) : (
-            <div className="manualEntry">
-              <input
-                ref={manualInput}
-                aria-label="模型 ID"
-                placeholder="输入模型 ID"
-                value={entry}
-                onChange={(e) => type(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    cancelManual();
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addManual();
-                  }
-                }}
-              />
+          </div>
+        )}
+        {message && <p role="alert">{message}</p>}
+        {!reviewOnly && (
+          <>
+            {rows.length > 0 && (
               <button
                 type="button"
-                disabled={!entry.trim()}
-                onClick={addManual}
+                className="modelSummary"
+                onClick={() => pick({ models: rows, initial: checked })}
               >
-                添加
+                <span>
+                  {checked.length
+                    ? checked.slice(0, 3).join("、") +
+                      (checked.length > 3 ? "…" : "")
+                    : "尚未选择模型"}
+                </span>
+                选择模型 <Icon name="down" />
               </button>
-              <button
-                type="button"
-                aria-label="取消手动添加"
-                onClick={cancelManual}
-              >
-                取消
-              </button>
-            </div>
-          )}
-          {checked.length > 0 && (
-            <label className="primaryChoice">
-              默认模型
-              <select value={primary} onChange={(e) => choose(e.target.value)}>
-                {checked.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>{" "}
-        {custom && (
-          <details>
-            <summary>高级设置</summary>
-            <div className="modelGrid">
-              {["tools", "vision"].map((k) => (
-                <label key={k}>
-                  {k === "tools" ? "工具调用" : "图片输入"}
-                  <select name={k}>
-                    <option value="unknown">未知，允许尝试</option>
-                    <option value="yes">支持</option>
-                    <option value="no">不支持</option>
+            )}
+            <div className="modelExtras">
+              {" "}
+              {!manual ? (
+                <button
+                  className="manualToggle"
+                  type="button"
+                  onClick={() => {
+                    showManual(true);
+                    requestAnimationFrame(() => manualInput.current?.focus());
+                  }}
+                >
+                  <Icon name="plus" />
+                  手动添加模型
+                </button>
+              ) : (
+                <div className="manualEntry">
+                  <input
+                    ref={manualInput}
+                    aria-label="模型 ID"
+                    placeholder="输入模型 ID"
+                    value={entry}
+                    onChange={(e) => type(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        cancelManual();
+                      }
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addManual();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!entry.trim()}
+                    onClick={addManual}
+                  >
+                    添加
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="取消手动添加"
+                    onClick={cancelManual}
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+              {checked.length > 0 && (
+                <label className="primaryChoice">
+                  默认模型
+                  <select
+                    value={primary}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    {checked.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
                   </select>
                 </label>
-              ))}
-            </div>
-          </details>
-        )}
-        {removed > 0 && (
-          <p className="prefNote">
-            保存后将停用 {removed} 个原模型，相关历史会话需重选模型。
-          </p>
+              )}
+            </div>{" "}
+            {custom && (
+              <details>
+                <summary>高级设置</summary>
+                <div className="modelGrid">
+                  {["tools", "vision"].map((k) => (
+                    <label key={k}>
+                      {k === "tools" ? "工具调用" : "图片输入"}
+                      <select name={k}>
+                        <option value="unknown">未知，允许尝试</option>
+                        <option value="yes">支持</option>
+                        <option value="no">不支持</option>
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </details>
+            )}
+            {removed > 0 && (
+              <p className="prefNote">
+                保存后将停用 {removed} 个原模型，相关历史会话需重选模型。
+              </p>
+            )}
+          </>
         )}
         {error && <p role="alert">{error}</p>}
         <div className="formActions">
@@ -794,9 +988,14 @@ function ModelForm({
           </button>
           <button
             type="submit"
-            disabled={!ready || !checked.length || !!entry.trim()}
+            disabled={
+              !ready ||
+              !checked.length ||
+              !!entry.trim() ||
+              (reviewOnly && !certificate)
+            }
           >
-            {busy && !loading ? "保存中…" : "保存"}
+            {busy && !loading && !checking ? "保存中…" : "保存"}
           </button>
         </div>
       </fieldset>

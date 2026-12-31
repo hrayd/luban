@@ -19,7 +19,7 @@ app.setPath("documents", app.getPath("userData"));
 require("electron").safeStorage.isEncryptionAvailable = () => false;
 const fork = utilityProcess.fork.bind(utilityProcess);
 utilityProcess.fork = (file, args, opts) =>
-  (global.host = fork(path.join(__dirname, "host.mjs"), [file], opts));
+  (global.host = fork(path.join(__dirname, "host.mjs"), [file, process.argv.find(arg=>arg.startsWith("--fixture-tls=")) ?? ""], opts));
 shell.openExternal = async (url) => {
   global.browserTicket = url;
 };

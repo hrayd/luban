@@ -3,7 +3,10 @@ import { answer } from "./response.mjs";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 let counter = 0;
+const localFetch = globalThis.fetch;
+const tlsOrigin = /^--fixture-tls=(https:\/\/127\.0\.0\.1:\d+)$/.exec(process.argv[3])?.[1];
 globalThis.fetch = async (url, options) => {
+  if (tlsOrigin && new URL(url).origin === tlsOrigin) return localFetch(url, options);
   if (!String(url).startsWith("https://api.deepseek.com")) throw Error();
   if (String(url) === "https://api.deepseek.com/models") {
     const auth = new Headers(options.headers).get("authorization");

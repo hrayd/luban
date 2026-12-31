@@ -1,3 +1,4 @@
+import { inspectCertificate, transport } from "./trust.js";
 import { discover, validModelId } from "./discovery.js";
 import { Notice } from "./folders.js";
 import { randomUUID } from "node:crypto";
@@ -142,13 +143,18 @@ function resolve(c: BoundConfig): Builtin | undefined {
     return;
   const url = new URL(c.baseUrl);
   if (
+    (c.pin !== undefined &&
+      (url.protocol !== "https:" ||
+        typeof c.pin !== "string" ||
+        !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(c.pin))) ||
     url.username ||
     url.password ||
     /[?#{}]/.test(c.baseUrl) ||
     !(
       url.protocol === "https:" ||
       (url.protocol === "http:" &&
-        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+        (c.allowHttp === true ||
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
     )
   )
     return;
@@ -320,6 +326,13 @@ export class Link {
         provider: c.name || preset.provider,
         tools: c.tools,
         api: c.api,
+        ...(c.api
+          ? {
+              pin: c.pin,
+              allowHttp: c.allowHttp,
+              secure: selected.baseUrl.startsWith("https:"),
+            }
+          : {}),
         vision: c.api ? c.vision : preset.vision,
       };
     });
@@ -370,6 +383,24 @@ export class Link {
     const group = this.find(id)?.group;
     return this.list.filter((s) => s.group === group);
   }
+  async updatePin(id: string, pin: string, inUse: (id: string) => boolean) {
+    const saved = this.find(id);
+    if (
+      !saved?.config.api ||
+      !saved.config.baseUrl.trim().toLowerCase().startsWith("https:") ||
+      typeof pin !== "string" ||
+      !pin
+    )
+      return "证书信任配置无效，请重新确认。";
+    if (this.members(id).some((m) => inUse(m.id)))
+      return "请先停止此连接正在执行的任务，再更改证书信任";
+    const list = this.list.map((m) =>
+      m.group === saved.group
+        ? { ...m, config: this.destination({ pin }, m, m.group) }
+        : m,
+    );
+    return this.commit(list, this.selected);
+  }
   async manage(id: string, remove: boolean) {
     const account = this.find(id);
     if (!account) return "连接已移除";
@@ -388,12 +419,26 @@ export class Link {
     existing: Saved | undefined,
     group: string,
   ) {
-    if (existing) return existing.config;
+    if (existing) {
+      if (!existing.config.api || input?.pin === undefined)
+        return existing.config;
+      const edited = {
+        ...existing.config,
+        pin: input.pin === "" ? undefined : input.pin,
+      };
+      if (!resolve(edited)) throw new Notice("证书信任配置无效，请重新确认。");
+      return edited;
+    }
     if (input?.api) {
       const { api, name, baseUrl, vision, tools } = input;
-      if (!name || !baseUrl) throw new Notice("请检查名称、协议和地址");
+      if (!name || typeof baseUrl !== "string" || !baseUrl)
+        throw new Notice("请检查名称、协议和地址");
       const c = {
         provider: "custom-" + group,
+        pin: input.pin,
+        allowHttp:
+          (input.allowHttp === true && /^http:/i.test(baseUrl.trim())) ||
+          undefined,
         api,
         name,
         baseUrl,
@@ -404,7 +449,7 @@ export class Link {
       try {
         if (resolve(c)) return c;
       } catch {}
-      throw new Notice("请检查名称、协议和地址，非本机地址须使用 HTTPS");
+      throw new Notice("请检查名称、协议和地址，使用 HTTP 需显式允许");
     }
     const base = input?.provider && template(input.provider);
     if (!base) throw new Notice("服务商不可用");
@@ -421,12 +466,32 @@ export class Link {
       throw new Notice("请输入 API Key");
     return value.trim();
   }
+  async certificate(config?: Destination, edit?: string) {
+    const existing = edit ? this.find(edit) : undefined;
+    if (edit && !existing) throw new Notice("连接已移除");
+    const base = this.destination(config, existing, "probe");
+    if (!base.api || new URL(base.baseUrl).protocol !== "https:")
+      throw new Notice("请检查 HTTPS 地址");
+    return inspectCertificate(new URL(base.baseUrl));
+  }
   async models(key: string, config?: Destination, edit?: string) {
     const existing = edit ? this.find(edit) : undefined;
     if (edit && !existing) throw new Notice("连接已移除");
     const base = this.destination(config, existing, "probe");
     const target = base.api ? resolve(base)! : template(base.provider)!;
-    const rows = await discover(target, this.secret(key, existing));
+    const scope = {
+      origin: new URL(target.baseUrl).origin,
+      pin: base.pin,
+      allowHttp: base.allowHttp,
+      custom: !!base.api,
+      error: undefined as string | undefined,
+    };
+    const rows = await transport
+      .run(scope, () => discover(target, this.secret(key, existing)))
+      .catch((e) => {
+        if (scope.error) throw new Notice(scope.error);
+        throw e;
+      });
     return rows.map((m) => {
       const known =
         !base.api &&
@@ -473,6 +538,12 @@ export class Link {
       return e instanceof Notice ? e.message : "请检查连接配置";
     }
     const previous = existing ? this.members(existing.id) : [];
+    if (
+      existing &&
+      existing.config.pin !== base.pin &&
+      previous.some((s) => inUse?.(s.id))
+    )
+      return "请先停止此连接正在执行的任务，再更改证书信任";
     const unchanged = new Map(previous.map((s) => [s.config.model, s]));
     if (
       previous.some(
@@ -493,6 +564,7 @@ export class Link {
           (known
             ? { provider: known.provider, model: m.id, baseUrl: known.baseUrl }
             : { ...base, model: m.id, dynamic: !base.api })),
+        pin: base.pin,
         vision: base.api
           ? base.vision
           : typeof m.vision === "boolean"
