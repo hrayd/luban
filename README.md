@@ -1,34 +1,110 @@
-# Luban
+<p align="center">
+  <img src="apps/web/public/icons/app.png" width="96" height="96" alt="Luban 榫卯图标">
+</p>
 
-面向内部团队的本机办公与编程助手，基于 Pi 构建。**0.1.0 的目标是让非程序员也能装好、连上模型、完成一次真实工作，并在重启后继续。** 当前进度与实测范围见[任务板](.ai/current-task.md)。
+<h1 align="center">Luban</h1>
 
-## 首版怎样算跑通
+<p align="center">
+  <strong>A lightweight desktop AI agent built on Pi.</strong>
+</p>
 
-1. 同事在 Windows x64 或 macOS（Apple Silicon）安装一个应用，打开桌面工作台，无需命令行、开发环境或单独安装 Pi。
-2. 在图形界面选择服务商或配置自定义 API，测试并保存模型连接。
-3. 新建会话时可使用默认工作区。用会议笔记生成 Markdown 纪要，在磁盘找到文件，重启后继续修改同一份成果。
-4. 开发同事可打开真实项目，检索和修改源码，用已有项目环境运行测试。在 CLI 提交，浏览器看进度，桌面接续。
+<p align="center">基于 Pi 构建的轻量级桌面 AI Agent，适用于编程与日常办公。</p>
 
-## 设计取舍
+<p align="center">
+  <a href="https://github.com/hrayd/luban/releases">下载安装</a> ·
+  <a href="https://github.com/hrayd/luban/issues">问题反馈</a>
+</p>
 
-- **Web 优先**。Electron 加载同一套 Web 工作台。浏览器、桌面和精简 CLI 共用当前用户的一个本机 Host。
-- **优先复用 Pi**。Pi 负责 Agent、工具、会话、上下文、运行中输入、Skills 和模型协议。Luban 负责安装、交互、本机连接、目录绑定、凭据和危险操作审查。
-- **直接使用真实目录**。工作区内自由读写，常规命令直接执行。仅危险操作按需确认。没有命令沙箱，脚本可用当前账号访问其他文件和网络，仅用于可信项目。
-- **先验证基础能力**。首版以文本、代码、模型支持的图片输入和一个简单的 Markdown 技能验收。Word、Excel、PDF 按[独立专项](.ai/current-task.md#office-tools)验收。不自建调度、上下文、长期记忆或技能管理系统。
+![Luban 工作台示例：按图书类别汇总书展销售数据，生成 Excel 报表](docs/assets/workbench.png)
 
-## 设计与验收
+## 为什么做 Luban
 
-| 文档 | 负责定义 |
+我们喜欢 [Pi](https://github.com/earendil-works/pi) 的简单、灵活与强大，也希望更多人能够轻松使用它。
+
+因此，我们构建了 Luban。
+
+Luban 保留 Pi 的核心能力，提供开箱即用的桌面体验，并将 Agent 的使用场景从编程拓展到日常办公。
+
+我们相信，好的工具应该让人专注于工作本身。为此，我们尽量减少不必要的功能、配置和抽象，谨慎地对待每一项新增能力。
+
+**保持简单，保持克制。**
+
+## 设计理念
+
+- **轻量** — 一个安装包，配置好模型即可开始工作，无需额外部署服务或安装运行环境。
+- **本地优先** — 直接使用已有的文件夹和项目，工作成果、会话与配置保存在本机。
+- **自由选择** — 使用自己的 API Key，自由选择模型服务商，无需注册 Luban 账号。
+- **安静可控** — 减少不必要的打扰，按需查看执行细节，随时调整方向或停止任务。
+- **尊重上游** — 优先复用 Pi 的原生能力，通过公开接口扩展，保持架构简单。
+
+## 一个工作台，多种用途
+
+### 编程
+
+阅读和理解代码，检索项目，修改文件，执行命令，运行测试，检查修改差异。
+
+### 办公
+
+阅读 PDF 和 Word 文档，分析 Excel 和 CSV 数据，整理资料，生成报告，处理日常办公文件。
+
+### 更多可能
+
+通过 Skills 扩展能力，让 Luban 适应自己的工作习惯和业务场景。
+
+## 一个核心，三个入口
+
+Luban 提供桌面、浏览器和命令行三种使用方式，共享同一个本机服务、工作区和会话。
+
+| 入口 | 使用场景 |
 | --- | --- |
-| [产品与体验](docs/产品与体验.md) | 0.1.0 范围、用户路径和延期项 |
-| [Pi 差异清单](docs/Pi-差异清单.md) | 逐项维护原生行为、Luban 调整理由、撤销条件与回归入口 |
-| [总体架构](docs/总体架构.md) | 技术选型、Pi 接口、Host 职责与数据归属 |
-| [客户端交互](docs/客户端交互.md) | 三端边界、运行中输入和异常反馈 |
-| [办公文件与技能](docs/办公文件与技能.md) | 首版原生能力、技能来源与后续格式验证 |
-| [工作区权限与危险操作审查](docs/工作区权限与隔离.md) | 工作目录、危险操作判断与确认 |
-| [模型接入](docs/模型接入.md) | 服务商、自定义 API、凭据和发送范围 |
-| [Windows 构建指南](docs/0.1.0/windows-build.md) | 在 Windows x64 从源码生成每用户安装包及校验值 |
-| [下载与安装说明](docs/0.1.0/download.md) | 安装包信息、首次打开、升级卸载与反馈（草稿） |
-| [安装部署与验收](docs/安装部署与验收.md) | 双平台制品、首次使用、升级与验收清单 |
+| **Desktop** | 开箱即用的桌面工作台 |
+| **Web** | 在浏览器中使用完整的工作台 |
+| **CLI** | 在终端中提交任务、查看进度 |
 
-[历史调研](docs/research/工作区权限与隔离方案复评.md)仅供追溯。具体依赖版本与系统兼容范围以签名制品实测为准。
+你可以在不同入口之间切换，继续同一项工作。
+
+## 下载安装
+
+| 平台 | 架构 | 下载 |
+| --- | --- | --- |
+| Windows | x64 | [安装包](https://github.com/hrayd/luban/releases/download/v0.1.0-rc.1/Luban.Setup.0.1.0.exe) |
+| macOS | Apple Silicon | [安装包](https://github.com/hrayd/luban/releases/download/v0.1.0-rc.1/Luban-0.1.0-arm64.dmg) |
+
+[查看所有版本 →](https://github.com/hrayd/luban/releases)
+
+> 当前为预发布版本。Windows 安装包尚未签名，macOS 安装包采用临时签名，未经 Apple 公证。首次安装或打开时可能出现系统安全提示。
+
+## 快速开始
+
+1. 下载并安装 Luban。
+2. 打开「设置 → 模型」，配置模型服务和 API Key。
+3. 新建会话，直接开始或选择已有的工作目录。
+4. 告诉 Luban 你想完成什么。
+
+## 隐私与安全
+
+Luban 在本机运行。使用在线模型时，任务所需的内容会发送至你选择的模型服务商，相关费用由服务商收取。
+
+Luban 可以直接读写文件和执行系统命令。部分危险操作需要确认，当前没有命令沙箱，请在可信的工作环境中使用，并备份重要文件。
+
+## 开发
+
+```bash
+git clone https://github.com/hrayd/luban.git
+cd luban
+pnpm install
+pnpm dev:web
+```
+
+- [总体架构](docs/总体架构.md)
+- [Pi 差异清单](docs/Pi-差异清单.md)
+- [模型接入](docs/模型接入.md)
+- [办公文件与技能](docs/办公文件与技能.md)
+- [工作区权限与危险操作审查](docs/工作区权限与隔离.md)
+- [Windows 构建指南](docs/0.1.0/windows-build.md)
+
+## 致谢
+
+Luban 构建于 [Pi](https://github.com/earendil-works/pi) 之上。
+
+感谢 Pi 的作者、贡献者以及开源社区。
