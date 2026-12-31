@@ -2,6 +2,7 @@
   "name": "luban",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "dist/desktop/main.cjs",
   "packageManager": "pnpm@10.33.4",

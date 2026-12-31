@@ -108,3 +108,7 @@ pnpm dev:web
 Luban 构建于 [Pi](https://github.com/earendil-works/pi) 之上。
 
 感谢 Pi 的作者、贡献者以及开源社区。
+
+## License
+
+[MIT](LICENSE) © 2026 hrayd
