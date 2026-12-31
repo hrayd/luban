@@ -7,6 +7,7 @@ export type Entry = {
   status?: string;
   running?: boolean;
   title: string;
+  titleGeneratedAt?: number;
   interrupted: boolean;
 };
 export type RunReview = {

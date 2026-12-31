@@ -21,6 +21,8 @@ globalThis.fetch = async (url, options) => {
       ],
     });
   }
+  if (JSON.parse(options.body).messages?.[0]?.content?.startsWith?.("Create a concise title for a Luban conversation"))
+    return answer(String(options.body).includes("验证当前模型") ? "模型连接核对" : "");
   if (String(options.body).includes("验证当前模型"))
     return answer("当前模型 " + JSON.parse(options.body).model);
   if (String(options.body).includes("pg-integration")) {

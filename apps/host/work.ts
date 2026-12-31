@@ -58,6 +58,7 @@ import {
 import { discover } from "./skills.js";
 import { recordReview, restoreReviews } from "./run-review.js";
 import { codingPolicy, type CodingTrial } from "./coding-policy.js";
+import { sessionTitle } from "./session-title.js";
 import { systemPrompt } from "./system-prompt.js";
 import { GitCheck } from "./git-status.js";
 import {
@@ -359,6 +360,7 @@ function usage(session: AgentSession, manager: SessionManager) {
 import { failure, failures } from "./outcome.js";
 import type { Link } from "./connection.js";
 type Run = {
+  title?: AbortController;
   startedAt: number;
   usedTool?: boolean;
   projectNote?: string;
@@ -381,6 +383,8 @@ export class Work {
   private file: string;
   warning = "";
   private entries: RecordInfo[];
+  private generatedAt = new WeakMap<RecordInfo, number>();
+  private titles = new Map<string, AbortController>();
   private active = new Map<string, Run>();
   get running() {
     return this.active.size > 0;
@@ -479,7 +483,32 @@ export class Work {
     atomic(this.file, entries);
     this.entries = entries;
   }
-  rename(id: string, title: string) {
+  private cancelTitle(id: string) {
+    this.titles.get(id)?.abort();
+    this.titles.delete(id);
+  }
+  private async generateTitle(
+    id: string,
+    text: string,
+    model: Builtin,
+    key: string,
+    job: AbortController,
+  ) {
+    const signal = AbortSignal.any([job.signal, AbortSignal.timeout(60_000)]);
+    try {
+      // Share the connection policy, never the main request's certificate errors.
+      const scope = transport.getStore()!;
+      const title = await transport.run({ ...scope }, () =>
+        sessionTitle(text, model, key, signal),
+      );
+      if (title && !signal.aborted) this.rename(id, title, true);
+    } catch {
+      // A failed auxiliary request or write leaves the original title intact.
+    } finally {
+      this.titles.delete(id);
+    }
+  }
+  rename(id: string, title: string, generated = false) {
     const item = this.lookup(id);
     if (!title.trim() || title.length > 120)
       throw new Notice("请输入 1 到 120 个字符的标题");
@@ -491,6 +520,9 @@ export class Work {
       item.title = old;
       throw e;
     }
+    if (generated && old !== item.title) this.generatedAt.set(item, Date.now());
+    else this.generatedAt.delete(item);
+    this.cancelTitle(id);
     this.notify();
   }
   remove(id: string) {
@@ -505,6 +537,7 @@ export class Work {
       this.save(previous);
       throw e;
     }
+    this.cancelTitle(id);
     this.errors.delete(id);
     this.notify();
   }
@@ -523,8 +556,9 @@ export class Work {
     this.save(entries);
   }
   history() {
-    return this.entries.map(({ file, identity, original, ...entry }) => ({
+    return this.entries.map(({ file, identity, original, ...entry }, index) => ({
       ...entry,
+      titleGeneratedAt: this.generatedAt.get(this.entries[index]),
       status: entry.interrupted && !this.active.has(entry.id) ? "上次中断" : undefined,
       running: this.active.has(entry.id),
       interrupted: entry.interrupted && !this.active.has(entry.id),
@@ -765,7 +799,7 @@ export class Work {
         id: manager.getSessionId(),
         cwd,
         identity: identity(cwd),
-        title: text.slice(0, 28),
+        title: body.slice(0, 28),
         file: manager.getSessionFile()!,
         interrupted: false,
       };
@@ -879,6 +913,11 @@ export class Work {
     const config = connectionId
       ? this.link?.find(connectionId)?.config
       : undefined;
+    if (id && snapshot.connectionId !== connectionId) this.cancelTitle(id);
+    if (!id && config) {
+      run.title = new AbortController();
+      this.titles.set(item.id, run.title);
+    }
     run.done = transport.run(
       {
         origin: new URL(model.baseUrl).origin,
@@ -1164,6 +1203,10 @@ export class Work {
         item.interrupted = false;
         return;
       }
+      if (run.title && !run.title.signal.aborted) {
+        void this.generateTitle(item.id, run.body, model, key, run.title);
+        run.title = undefined;
+      }
       await session.prompt(text, {
         images: run.images?.map(({ data, mimeType }) => ({
           type: "image",
@@ -1312,6 +1355,7 @@ export class Work {
           );
         }
       }
+      if (run.title) this.cancelTitle(item.id);
       this.active.delete(item.id);
       if (run.stopped) {
         item.interrupted = false;
@@ -1364,6 +1408,7 @@ export class Work {
   async stop(id: string, token?: string) {
     const run = this.active.get(id);
     if (!run || (token !== undefined && run.token !== token)) return;
+    this.cancelTitle(id);
     run.stopped = true;
     run.git?.stop();
     run.session?.clearQueue();
@@ -1378,6 +1423,8 @@ export class Work {
     );
   }
   async stopConnection(id: string) {
+    for (const e of this.entries)
+      if (e.connectionId === id) this.cancelTitle(e.id);
     await Promise.all(
       this.entries
         .filter((e) => e.connectionId === id)
@@ -1385,6 +1432,7 @@ export class Work {
     );
   }
   async shutdown() {
+    for (const id of this.titles.keys()) this.cancelTitle(id);
     await Promise.all([...this.active.keys()].map((id) => this.stop(id)));
   }
 }

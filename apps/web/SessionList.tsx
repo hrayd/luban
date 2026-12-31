@@ -1,3 +1,4 @@
+import { SessionTitle } from "./SessionTitle.js";
 import { projectName } from "./project-name.js";
 import { useMemo, useState } from "react";
 import type { Entry, State } from "../../packages/protocol/index.js";
@@ -27,7 +28,7 @@ function Rows({
           onClick={() => select(h.id)}
         >
           {h.status && <small>{h.status}</small>}
-          <span className="sessionName">{h.title}</span>
+          <span className="sessionName"><SessionTitle entry={h} /></span>
           {h.running && (
             <span className="sessionSpinner" role="img" aria-label="运行中">
               <svg

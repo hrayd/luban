@@ -5,6 +5,7 @@ import {
 } from "./Attachments.js";
 import { saveOnReload, takeReloadDrafts } from "./reload.js";
 import { RunStatus } from "./RunStatus.js";
+import { SessionTitle } from "./SessionTitle.js";
 import { projectName } from "./project-name.js";
 import { CommandInput } from "./CommandInput.js";
 import type { ComposerMode, WebTarget } from "../../packages/protocol/index.js";
@@ -658,7 +659,7 @@ function Desk() {
       <section>
         <header>
           {collapsed && tools}
-          {v && <span>{v.title}</span>}
+          {v && <span><SessionTitle entry={v} /></span>}
           {v && (
             <SessionOptions
               key={v.id}

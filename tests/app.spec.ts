@@ -1311,14 +1311,33 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await button("保存").click();
     const picker = page.locator("button.model");
     await expect(picker).toContainText("fiction-chat-new");
+    const titleFrames = page.evaluate(() => new Promise<string[]>((resolve) => {
+      const seen = new Set<string>();
+      const observer = new MutationObserver(() => {
+        const heading = document.querySelector("section > header > span")?.textContent;
+        const row = document.querySelector(".sessionRow[aria-current=page] .sessionName")?.textContent;
+        if (!heading || heading !== row || !"模型连接核对".startsWith(heading)) return;
+        seen.add(heading);
+        if (heading === "模型连接核对") {
+          observer.disconnect();
+          resolve([...seen]);
+        }
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    }));
     await page.locator("textarea").fill("验证当前模型");
     await button("发送").click();
     await expect(page.locator("article")).toContainText("当前模型 fiction-chat-new");
+    await expect(page.locator("section > header > span").first()).toHaveText("模型连接核对");
+    await expect(page.locator(".sessionRow[aria-current=page] .sessionName").first()).toHaveText("模型连接核对");
+    expect((await titleFrames).length).toBeGreaterThan(2);
     await picker.click();
     await page.locator(".choices:popover-open button").filter({ hasText: "DeepSeek Flash" }).click();
     await page.locator("textarea").fill("验证当前模型");
     await button("发送").click();
     await expect(page.locator("article")).toContainText("当前模型 deepseek-flash");
+    await expect(page.locator("section > header > span").first()).toHaveText("模型连接核对");
+    await expect(page.locator(".sessionRow[aria-current=page] .sessionName").first()).toHaveText("模型连接核对");
     await button("设置").click();
     await expect(page.locator(".accountPanel")).toHaveCount(1);
     await expect(page.locator(".accountModel")).toHaveCount(2);

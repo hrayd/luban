@@ -6,7 +6,7 @@
 
 **下一步**　[C08 本机复验](#c08-recheck) 已通过。C07 已取得 Windows 安装包，待按[构建指南](../docs/0.1.0/windows-build.md)补核源码提交、构建环境、随包资源和许可。C06 记录实际设备与系统要求，[C09 双平台公开下载已核验](#rc1-release)，待补齐安装说明，C10 交接。
 
-**临时专项**　[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。两者后续候选构建需纳入回归。
+**临时专项**　[会话自动标题](#auto-title) 已通过隔离验收，Web 与 Host 已更新，原页显示待确认。[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。两者后续候选构建需纳入回归。
 
 **最近验收**　[C08 提交前复审](#c08-review) 通过。[C01–C05 提交前复审](#candidate-review) 完成。[C04 本机整包回归](#candidate-c04) 32/32，[C05 安装说明草稿](../docs/0.1.0/download.md) 已备。
 
@@ -168,6 +168,14 @@
 [Plan 与 Goal 首批 22/22](#plan-goal-tasks) · [Goal 优化 8/8](#goal-refinement) · [Plan 优化 9/9](#plan-refinement) · [整体审查](#pg-final-review) · [完整回归](#pg-full-e2e)
 
 [Pi 提示 4/4](#pi-prompt) · [通用推理 3/3](#model-options) · [Coding 质量 5/5](#coding-quality) · [Coding 首批 5/6](#coding-first) · [办公 A 5/6](#office-tools) · [第二轮体验 10/10](#round-2-improvements)
+
+<a id="auto-title"></a>
+### 会话自动标题 · TITLE-01
+
+- 本次专项定向验收 1/1，主计划计数不变。参考 [DeepSeek Harness 首消息策略](https://github.com/deepseek-ai/deepseek-harness/tree/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/session/session-title-first-prompt-llm)，沿用当前连接，首条正文限 4096 UTF-8 字节，中文目标约 10 字，超时 60 秒，不重试。附件路径曾进入短消息临时标题，已改为只截取正文前 28 位。旧会话不补生成。
+- 完整标题验证后保存，项目、最近和页头按生成时间逐字呈现，每字约 65 毫秒，最长 900 毫秒。减少动态效果、手动改名和重新加载直接显示。无新增常驻说明。Pi 差异 S05。
+- 类型检查、Web 构建通过。session-title、work、host、network、trust、p3 六组 48/48。模拟连接覆盖标题先后返回、主对话隔离、改名、删除、关闭、失败、工具调用拒绝和持久化。后台 `pnpm e2e -g "one key enables multiple remote models"` 1/1，捕获侧栏与页头同步的中间字串，切换模型续作保留标题。
+- 空闲时已执行 `pnpm dev:host`，16888 返回新版资源。确认无当前输入草稿后刷新 Edge 原标签页，连接已建立，截图空白，未确认实际显示。下一步人工核对真实模型标题质量与原页效果，后续集中回归覆盖。未打包。
 
 ### 历次进度快照
 
