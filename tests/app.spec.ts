@@ -2730,3 +2730,69 @@ test("custom transport consent and pinned Pi conversation", async ({page}, testI
     await expect(page.locator(".connectionMeta")).not.toContainText("已信任证书");
   } finally {await app.close();server.close()}
 });
+
+test("turn navigation previews only answers and jumps through long history", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-turns-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", ...isolatedProfile(dir)],
+  });
+  try {
+    await app.firstWindow();
+    let count = 3;
+    const model = { id: "sample", provider: "demo", model: "demo" };
+    const entry = { id: "fiction", title: "虚构记录", cwd: dir };
+    await page.route("**/api/state*", async route => {
+      const response = await route.fetch();
+      const state = await response.json();
+      state.connection = { ...model, choices: [model], configured: true };
+      state.history = [entry];
+      const messages = Array.from({ length: count }, (_, i) => [
+        { role: "你", text: "提问" + i + "示例".repeat(35), completed: true },
+        { role: "Luban", text: "过程", commentary: true },
+        { role: "Luban", text: "**答复" + i + "** " + "正文".repeat(70) },
+        { role: "Luban", text: "工具", tool: "read" },
+      ]).flat();
+      if (route.request().url().includes("?id="))
+        state.view = { ...entry, connectionId: model.id, running: true, messages };
+      await route.fulfill({ response, json: state });
+    });
+    await page.goto(await browserTicket(app));
+    const marks = page.locator(".turnRail button");
+    for (count of [3, 4, 100]) {
+      if (count !== 3) await page.reload();
+      await page.locator(".sessionRow").first().click();
+      await expect(page.locator("[data-turn]")).toHaveCount(count);
+      await expect(marks).toHaveCount(count > 3 ? count : 0);
+    }
+    await expect(marks.last()).toBeInViewport();
+    await marks.nth(4).hover();
+    const tip = page.locator("#turnPreview");
+    await expect(tip).toContainText("提问4");
+    await expect(tip).toContainText("答复4");
+    await expect(tip).not.toContainText(/过程|工具|\*\*/);
+    await expect(marks.nth(4).locator("span")).toHaveCSS("width", "26px");
+    await expect(marks.nth(5).locator("span")).toHaveCSS("width", "20px");
+    await expect(marks.nth(8).locator("span")).toHaveCSS("width", "6px");
+    await expect(tip.locator("div")).toHaveCSS("white-space", "nowrap");
+    await expect(tip.locator("p")).toHaveCSS("-webkit-line-clamp", "3");
+    await page.mouse.move(650, 310);
+    await expect(tip).toBeHidden();
+    await marks.nth(4).click();
+    await expect.poll(() => page.locator("[data-turn]").nth(4).evaluate(el =>
+      Math.round(el.getBoundingClientRect().top - el.closest("article")!.getBoundingClientRect().top)
+    )).toBe(16);
+    await expect(page.locator(".process[open]")).toHaveCount(0);
+    await expect(marks.nth(4)).toHaveAttribute("aria-current", "step");
+    count = 101;
+    await page.locator(".sessionRow").first().click();
+    await expect(marks).toHaveCount(101);
+    await page.locator("textarea").fill("保留草稿\n第二行\n第三行");
+    await expect(page.locator("[data-turn]").nth(4)).toBeInViewport();
+    await page.setViewportSize({ width: 570, height: 650 });
+    await expect(page.locator(".turnNav")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 650 });
+    await expect(page.locator(".turnNav")).toBeHidden();
+  } finally {
+    await app.close();
+  }
+});

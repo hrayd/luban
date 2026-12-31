@@ -19,6 +19,7 @@ const labels: Record<string, string> = {
 };
 type Props = {
   line: Line;
+  index?: number;
   restore?: () => void;
   blocked?: boolean;
   open: (path: string) => void;
@@ -149,6 +150,7 @@ export function Messages({
     ) : (
       <Content
         key={i}
+        index={i}
         line={line}
         open={open}
         blocked={blocked}
@@ -309,7 +311,7 @@ function ToolDetails({ line: m }: { line: Line }) {
     </>
   );
 }
-function Content({ line: m, open, restore, blocked, openAttachment }: Props) {
+function Content({ line: m, index, open, restore, blocked, openAttachment }: Props) {
   if (m.tool)
     return (
       <>
@@ -331,7 +333,7 @@ function Content({ line: m, open, restore, blocked, openAttachment }: Props) {
     );
   if (m.role === "你")
     return (
-      <>
+      <div data-turn={index}>
         {m.text && <pre className="line me">{m.text}</pre>}
         <AttachmentCards
           attachments={m.attachments ?? []}
@@ -348,10 +350,10 @@ function Content({ line: m, open, restore, blocked, openAttachment }: Props) {
             {blocked && restore && <small>请先处理当前草稿</small>}
           </div>
         )}
-      </>
+      </div>
     );
   return (
-    <div className="line markdown">
+    <div className="line markdown" data-reply={index}>
       <Markdown
         skipHtml
         remarkPlugins={[gfm]}

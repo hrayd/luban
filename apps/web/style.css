@@ -352,12 +352,12 @@ textarea {
   padding: 0 4% 8px;
   min-height: 0;
 }
-.home ~ footer {
+.homePane ~ footer {
   width: min(100%, 702px);
   margin-bottom: auto;
   padding: 16px min(4%, 16px) 8.6dvh;
 }
-.home ~ footer .composer {
+.homePane ~ footer .composer {
   box-shadow:
     0 3px 12px #38220c08,
     0 1px 3px #38220c05;
@@ -940,7 +940,7 @@ article summary:hover {
   .home {
     padding-bottom: 0;
   }
-  .home ~ footer,
+  .homePane ~ footer,
   footer {
     padding-bottom: 8px;
   }
@@ -1801,4 +1801,82 @@ pre.line.me + .messageAttachments {
   color: light-dark(var(--blue), #8bbaff);
   background: var(--active);
   margin-block: 6px;
+}
+
+.homePane { display: contents; }
+.readingPane {
+  position: relative;
+  flex: 1;
+  min-height: 80px;
+  container-type: size;
+}
+.readingPane article { height: 100%; }
+.turnNav {
+  position: absolute;
+  inset: 0 auto 0 4px;
+  width: 40px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  z-index: 1;
+}
+.turnRail {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  pointer-events: auto;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.turnRail button {
+  display: flex;
+  align-items: center;
+  width: 40px;
+  flex: 0 1 12px;
+  min-height: 8px;
+  padding: 0 0 0 8px;
+  background: transparent;
+  outline-offset: -2px;
+}
+.turnRail span {
+  height: 2px;
+  background: light-dark(#d3d3d3, #5d5d5d);
+  transition: width 150ms ease-out, background 150ms;
+}
+.turnRail [aria-current] span { background: var(--muted); }
+.turnRail button span.pointed { background: var(--ink); }
+#turnPreview {
+  position: absolute;
+  left: 42px;
+  width: min(320px, 100cqw - 60px);
+  transform: translateY(-50%);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  box-shadow: 0 6px 18px #0001, 0 2px 5px #0001;
+  animation: turnReveal 100ms step-end;
+}
+#turnPreview div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#turnPreview p {
+  margin-top: 4px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+@keyframes turnReveal { from {opacity: 0} to {opacity: 1} }
+@container (width >= 420px) {
+  .turnNav + article { padding-left: max(46px, (100% - 736px)/2); }
+}
+@container (width < 420px) {
+  .turnNav { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turnRail span { transition: none; }
+  #turnPreview { animation: none; }
 }

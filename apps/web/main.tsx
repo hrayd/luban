@@ -27,6 +27,7 @@ import { SessionList } from "./SessionList.js";
 import { SessionOptions } from "./SessionOptions.js";
 import { ContextMeter } from "./ContextMeter.js";
 import { Icon } from "./Icon.js";
+import { TurnNavigation } from "./TurnNavigation.js";
 import { Messages } from "./Message.js";
 import { Lightbox } from "./Lightbox.js";
 import { Settings } from "./Settings.js";
@@ -331,7 +332,10 @@ function Desk() {
   function latest() {
     const article = end.current?.closest("article");
     follow.current = true;
-    if (article) article.scrollTop = article.scrollHeight;
+    if (article) {
+      article.removeAttribute("data-reading");
+      article.scrollTop = article.scrollHeight;
+    }
   }
   useLayoutEffect(() => {
     const article = end.current?.closest("article");
@@ -720,11 +724,16 @@ function Desk() {
             {error}
           </strong>
         )}
+        <div className={v ? "readingPane" : "homePane"}>
+        {v && (
+          <TurnNavigation key={v.id} lines={v.messages} running={!!v.running} follow={follow} />
+        )}
         <article
           onScroll={(e) => {
             const el = e.currentTarget;
-            follow.current =
-              el.scrollTop + el.clientHeight >= el.scrollHeight - 60;
+            const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+            follow.current = gap <= (el.hasAttribute("data-reading") ? 1 : 60);
+            if (follow.current) el.removeAttribute("data-reading");
           }}
           className={v ? "" : "home"}
         >
@@ -884,6 +893,7 @@ function Desk() {
             )}
           <div ref={end} />
         </article>
+        </div>
         <footer>
           {v && !offline && <RunStatus view={v} key={v.runId ?? v.id} />}
           {switching && (
