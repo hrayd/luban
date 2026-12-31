@@ -93,7 +93,6 @@ function Desk() {
     [busy, wait] = useState(false);
 
   const choose = (project?: Project) => set({ project });
-  const [owner, occupied] = useState<string>();
   const [prepared, prepare] = useState<{ id: string; cwd: string }>();
   const editor = useRef<HTMLTextAreaElement>(null);
   const focusAfterAction = useRef<Element | null>(null);
@@ -447,13 +446,11 @@ function Desk() {
           if (name !== result.original)
             notices.push("已另存为 " + name + "，原件保留。");
         } catch (e) {
-          occupied((e as { owner?: string }).owner);
           notices.push(String(e));
         }
       }
       if (items.length) set({ error: [...new Set(notices)].join(" ") });
     } catch (e) {
-      occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
     } finally {
       setCopying(undefined);
@@ -557,7 +554,6 @@ function Desk() {
         delete tab.pending;
         pendingDraft.current = undefined;
       }
-      occupied((e as { owner?: string }).owner);
       set({ error: String(e) });
     } finally {
       wait(false);
@@ -713,9 +709,6 @@ function Desk() {
             }
           >
             {error}
-            {owner && (
-              <button onClick={() => select(owner)}>查看占用会话</button>
-            )}
           </strong>
         )}
         <article

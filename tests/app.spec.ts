@@ -709,7 +709,7 @@ test("Web reload reconciles an accepted send without replaying its draft", async
   }
 });
 
-test("busy project draft survives while another window is running", async ({ page: web }) => {
+test("parallel project sessions complete independently and retain drafts across reconnect", async ({ page: web }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-")),
     project = mkdtempSync(join(tmpdir(), "harbor-"));
   const app = await _electron.launch({
@@ -733,9 +733,12 @@ test("busy project draft survives while another window is running", async ({ pag
     await web.locator(".recent").first().getByTitle("新建会话").click();
     await web.locator("textarea").fill("保留这一项");
     await web.getByRole("button", { name: "发送" }).click();
-    await expect(web.getByText("查看占用会话")).toBeVisible();
-    await expect(web.locator("textarea")).toHaveValue("保留这一项");
-    await web.getByText("查看占用会话").click();
+    await expect(web.getByText("命令已完成")).toBeVisible();
+    expect(readFileSync(join(project, "result.txt"), "utf8").trim()).toBe("ok");
+    await expect(desktop.getByRole("button", {name:"停止", exact:true})).toBeVisible();
+    await web.locator(".recent").first().getByTitle("新建会话").click();
+    await web.locator("textarea").fill("另一份草稿");
+    await web.locator("aside").getByText("整理会议").first().click();
     await expect(web.getByRole("button", {name:"停止", exact:true})).toBeVisible();
     await web.locator("textarea").fill("运行时保留");
     await web.context().setOffline(true);
@@ -747,7 +750,7 @@ test("busy project draft survives while another window is running", async ({ pag
     }
     await expect(web.locator("textarea")).toHaveValue(/运行时保留/);
     await web.locator(".recent").first().getByTitle("新建会话").click();
-    await expect(web.locator("textarea")).toHaveValue("保留这一项");
+    await expect(web.locator("textarea")).toHaveValue("另一份草稿");
   } finally {
     await app.close();
   }

@@ -5,7 +5,6 @@ import { backup, protectedMessage } from "../backup.js";
 import { randomUUID } from "node:crypto";
 import { type CommandAttempt, tools, target } from "./tools.js";
 import {
-  contains,
   Folders,
   verify,
   identity,
@@ -377,11 +376,6 @@ type Run = {
   messages: Line[];
   done?: Promise<void>;
 };
-export class Occupied extends Notice {
-  constructor(readonly owner: string) {
-    super("目录正被其他会话使用。已保留草稿，不会自动排队。");
-  }
-}
 export class Work {
   readonly folders: Folders;
   private file: string;
@@ -544,11 +538,8 @@ export class Work {
   directory(id: string) {
     return verify(this.lookup(id));
   }
-  private available(cwd: string) {
-    for (const id of this.active.keys()) {
-      const other = this.lookup(id).cwd;
-      if (contains(cwd, other) || contains(other, cwd)) throw new Occupied(id);
-    }
+  private requireIdle(id: string) {
+    if (this.active.has(id)) throw new Notice("当前会话正在运行，请等待完成或先停止。");
   }
   importText(body: {
     id?: string;
@@ -582,7 +573,7 @@ export class Work {
     const cwd = id
       ? this.directory(id)
       : this.folders.resolve(project, parent, body.preview);
-    this.available(cwd);
+    if (id) this.requireIdle(id);
     const ext = extname(name);
     for (let n = 0; n < 1000; n++) {
       const copy = n ? name.slice(0, -ext.length) + " (" + n + ")" + ext : name;
@@ -703,6 +694,7 @@ export class Work {
     )
       throw new Notice("请核对目标和权限");
     if (this.warning) throw new Notice(this.warning);
+    if (id) this.requireIdle(id);
     if (
       options.compact &&
       (!id || this.lookup(id).connectionId !== connectionId)
@@ -753,7 +745,7 @@ export class Work {
       item = this.lookup(id);
       if (!connectionId && (item.modelId ?? defaultModel.id) !== model.id)
         throw Error("请恢复此会话的模型连接");
-      this.available(verify(item));
+      verify(item);
       if (!existsSync(item.file)) {
         if (!item.empty) throw new Notice("没有可接续的历史，请新建会话。");
         manager = SessionManager.create(item.cwd, dir, { id });
@@ -767,7 +759,6 @@ export class Work {
         throw Error("历史关联不匹配");
     } else {
       const cwd = this.folders.resolve(projectId, expected, preview);
-      this.available(cwd);
       manager = SessionManager.create(cwd, dir);
       item = {
         modelId: model.id,

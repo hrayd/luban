@@ -10,7 +10,7 @@ import type { ServerResponse } from "node:http";
 
 import { Notice } from "./folders.js";
 import { discover, userSkills } from "./skills.js";
-import { Work, Occupied } from "./work.js";
+import { Work } from "./work.js";
 import type {
   MaterialRequest,
   MaterialResult,
@@ -332,7 +332,6 @@ export async function listen(
   });
   api.setErrorHandler((err, req, res) =>
     res.code(400).send({
-      owner: err instanceof Occupied ? err.owner : undefined,
       message:
         err instanceof Notice
           ? err.message

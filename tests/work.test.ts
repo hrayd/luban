@@ -223,7 +223,7 @@ test("UTF8 imports, native diff, exit code, truncation and moved results", async
   );
   expect(() => w.locate(id, "清单.csv")).toThrow("重新定位");
 }, 10000);
-test("aliases and nested projects busy during execution, independent project runs", async () => {
+test("only the running session is busy across shared, aliased and nested directories", async () => {
   const root = mkdtempSync(join(tmpdir(), "luban-"));
   const w = new Work(join(root, "data"), join(root, "default"), () => {});
   const a = join(root, "a"),
@@ -246,18 +246,26 @@ test("aliases and nested projects busy during execution, independent project run
             ),
           ),
       )
-      .mockResolvedValueOnce(answer("已完成")),
+      .mockImplementation(() => answer("已完成")),
   );
   const start = (index: number) =>
     w.start("虚构清单", "fake", undefined, undefined, ids[index]);
   const id = start(0);
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-  for (const i of [0, 1, 3]) expect(() => start(i)).toThrow("使用");
-  expect(() =>
-    w.importText({ name: "a.txt", text: "甲", project: ids[1] }),
-  ).toThrow("使用");
-  const other = start(2);
-  await vi.waitFor(() => expect(w.view(other).running).toBe(false));
+  const token = w.view(id).runId;
+  expect(() => w.start("重复", "fake", id)).toThrow("当前会话正在运行");
+  expect(() => w.importText({ id, name: "a.txt", text: "甲" })).toThrow("当前会话正在运行");
+  const others = [0, 1, 2, 3].map(start);
+  await vi.waitFor(() => {
+    for (const other of others) expect(w.view(other).running).toBe(false);
+  });
+  for (const other of others) expect(w.view(other).error).toBeUndefined();
+  w.importText({ id: others[0], name: "a.txt", text: "乙" });
+  expect(readFileSync(join(a, "a.txt"), "utf8")).toBe("乙");
+  w.start("继续", "fake", others[0]);
+  await vi.waitFor(() => expect(w.view(others[0]).running).toBe(false));
+  expect(w.view(others[0]).error).toBeUndefined();
+  expect(w.view(id)).toMatchObject({ running: true, runId: token });
   await w.stop(id);
 });
 test.skipIf(process.platform === "win32")(

@@ -51,7 +51,7 @@ Luban 以 Pi 为基础。**相同需求优先保留 Pi 默认行为，其次用�
 
 | 编号与入口 | Pi → Luban | 理由、代价与复核条件 | 检查 |
 | --- | --- | --- | --- |
-| S01 [运行](../apps/host/work.ts)、[目录](../apps/host/folders.ts) | Pi 会话文件 → 私有 SessionManager 目录，custom 条目记录目标版本、计划确认与终止结果引用，另存工作区、历史索引和占用状态，重开检查绑定 | 保留。多端复用同一运行，避免重叠目录并发写入。承担索引恢复成本。上游支持相同绑定再合并 | work、host、upgrade |
+| S01 [运行](../apps/host/work.ts)、[目录](../apps/host/folders.ts) | Pi 会话文件 → 私有 SessionManager 目录，custom 条目记录目标版本、计划确认与终止结果引用，另存工作区和历史索引，按会话 ID 记录运行状态，重开检查绑定 | 保留。多端共享同一会话的运行状态，防止重复启动。不同会话可在同一目录并行，同文件修改可能冲突。承担索引恢复成本。上游支持相同绑定及会话互斥再合并 | work、p3、app、upgrade |
 | S02 [服务](../apps/host/server.ts)、[运行](../apps/host/work.ts)、[CLI](../apps/host/cli.ts) | SDK 调用 → Host 统一提交、计划原文绑定、回执及停止，按运行标识验证 steer / followUp，停止清理未消费补充 | 保留。避免断线重发及把迟到输入交给另一轮。独立终端命令未全量映射。原生有等效跨端生命周期再复核 | host、p3、app.spec |
 | S03 [Git 检查](../apps/host/git-status.ts)、[核对](../apps/host/run-review.ts) | 工具结果增加退出码和截断信息，沿用 Pi custom 条目保存运行核对和有过程的任务用时，纯计时条目不附 Git 快照 | 保留。区分原有修改和本次动作，避免把无关修改归给模型。额外 Git 检查可能不完整，计时增加会话条目。上游支持同等归因和计时后去重 | coding、work、app.spec |
 | S04 [运行](../apps/host/work.ts)、[界面](../apps/web/main.tsx) | Pi 消息投影为正文、图片标记和工具结果，已绑定的 submit_plan 和 finish_goal 仅展示一次计划或最终答复，隐藏计划标记和续作提醒，隐藏思考块。图形界面正常完成后每轮用一个入口折叠明确标记的 commentary、所有工具详情。保留未标记正文、文件成果、差异和核对入口。缺失用量或价格时隐藏不可靠统计 | 保留。减少过程占屏并避免虚假零费用。单次失败需展开查看，签名格式需随 Pi 核对，旧记录用时为估算。上游提供同等分组和显示能力时复核 | work、outcome、app.spec |

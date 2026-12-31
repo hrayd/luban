@@ -173,9 +173,8 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
     undefined,
     { connectionId: "original" },
   );
-  expect(() => w.start("busy", link.credential())).toThrow("目录正被");
-  const project = w.folders.choose(mkdtempSync(join(tmpdir(), "luban-beta-")));
-  const b = w.start("beta", link.credential(), undefined, model, project.id, {
+  expect(() => w.start("busy", link.credential(), a, model)).toThrow("当前会话正在运行");
+  const b = w.start("beta", link.credential(), undefined, model, undefined, {
     connectionId: selected,
   });
   await vi.waitFor(
@@ -186,6 +185,7 @@ test("two concurrent runs on one provider, selective clear and explicit switch",
       ]),
     { timeout: 3000 },
   );
+  expect(w.directory(a)).toBe(w.directory(b));
   await w.stopConnection("original");
   await link.manage("original", true);
   expect(link.credential("original")).toBe("");
@@ -339,7 +339,7 @@ test("manual Pi compaction keeps full history, locks sends and uses SDK totals",
   const compact = () =>
     w.start("", "fiction", id, model, undefined, { compact: true });
   compact();
-  expect(() => w.start("busy", "fiction", id)).toThrow("其他会话");
+  expect(() => w.start("busy", "fiction", id)).toThrow("当前会话正在运行");
   const view = await done(w, id);
   expect(view.messages[0].text).toBe("early note");
   expect(view.usage?.context).toBeUndefined();

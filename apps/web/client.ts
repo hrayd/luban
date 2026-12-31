@@ -97,7 +97,7 @@ export async function request(
           ? "请从应用菜单重新打开。"
           : data.message || "请求失败",
       ),
-      { owner: data.owner, status: response.status },
+      { status: response.status },
     );
   }
   return response.json();
