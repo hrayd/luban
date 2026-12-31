@@ -1735,8 +1735,14 @@ test("composer commands and references", async ({ page }, info) => {
       .getByRole("button", { name: "目标", exact: true });
     await expect(goalButton).toHaveText("目标");
     await expect(input).toHaveValue("");
-    await input.fill("起草 /plan");
+    await input.fill("/");
     await input.press("Space");
+    await expect(input).toHaveValue("/ ");
+    await expect(desk.getByRole("listbox")).toBeHidden();
+    await expect(goalButton).toHaveText("目标");
+    await input.clear();
+    await input.fill("起草 /plan");
+    await input.press("Enter");
     await expect(input).toHaveValue("起草 ");
     const planButton = desk.getByRole("button", { name: "退出 Plan 模式" });
     await expect(planButton).toHaveText("Plan");
@@ -1747,7 +1753,7 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(list).toContainText("读取和搜索");
     await expect(list.locator("p")).toHaveCount(0);
     await input.press("ArrowDown");
-    await input.press("Space");
+    await input.press("Enter");
     await expect(desk.locator(".permissionTag")).toHaveText("只读");
     await desk
       .locator(".composer")
@@ -1828,7 +1834,7 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(list).toContainText("文件夹");
     await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
     await expect(input).toHaveValue("@周报");
-    await input.press("Space");
+    await input.press("Enter");
     await expect(input).toHaveValue('@"周报/" ');
     await input.fill("阅读@会议");
     await expect(list).toContainText("会议 记录.md");
@@ -1890,7 +1896,7 @@ test("composer commands and references", async ({ page }, info) => {
     await web.pressSequentially("model");
     await web.press("Enter");
     await web.pressSequentially("beta");
-    await web.press("Space");
+    await web.press("Enter");
     await expect(page.locator(".modelSlot")).toContainText("beta");
     await web.fill("/goal");
     await web.press("Enter");
@@ -1908,7 +1914,7 @@ test("composer commands and references", async ({ page }, info) => {
     await expect(page.getByRole("listbox")).toContainText("过去的会议");
     await page.screenshot({ path: info.outputPath("root.png") });
     await web.fill("@过去");
-    await web.press("Space");
+    await web.press("Enter");
     await expect(web).toHaveValue(/引用对话：过去的会议.*你好/s);
     await expect(web).not.toHaveValue(/私密/);
   } finally {

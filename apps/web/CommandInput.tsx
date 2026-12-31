@@ -405,7 +405,7 @@ export function CommandInput({
               onClick={row.browse ?? row.choose}
               title={
                 row.browse
-                  ? "进入文件夹 · 空格引用文件夹"
+                  ? "进入文件夹 · 回车引用文件夹"
                   : row.label + (row.hint ? " · " + row.hint : "")
               }
             >
@@ -511,13 +511,9 @@ export function CommandInput({
                   );
                 return;
               }
-              if (e.key === "Enter" || e.key === " ") {
-                if (active || e.key === "Enter") {
-                  e.preventDefault();
-                  if (!e.repeat && !loading) active?.choose();
-                  return;
-                }
-                open();
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (!e.repeat && !loading) active?.choose();
                 return;
               }
               if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
