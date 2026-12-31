@@ -1,5 +1,5 @@
 import { projectName } from "./project-name.js";
-import { useState, useId, useEffect, useRef, type ReactNode } from "react";
+import { Fragment, useState, useId, useEffect, useRef, type ReactNode } from "react";
 import type {
   Connection,
   Preset,
@@ -52,7 +52,7 @@ function Picker({
         <div
           id={id}
           popover="auto"
-          className={kind === "workspace" ? "choices projectMenu" : "choices"}
+          className={kind === "workspace" ? "choices projectMenu" : "choices modelMenu"}
           onToggle={(e) => {
             if (e.newState === "open")
               e.currentTarget.querySelector("input")?.focus();
@@ -295,6 +295,7 @@ export function ModelPicker({
   settings: (add: boolean) => void;
 }) {
   const [list, expand] = useState(false);
+  const [query, setQuery] = useState("");
   const adjustable = selected?.thinking && (selected.levels?.length ?? 0) > 1;
   const name = selected
     ? modelName(selected, info.choices)
@@ -308,12 +309,35 @@ export function ModelPicker({
         other.id !== m.id &&
         modelName(other, info.choices) === modelName(m, info.choices),
     );
+  const groups = new Map<string, Preset[]>();
+  for (const m of info.choices) {
+    const group = m.group ?? m.id!;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(m);
+  }
+  const entries = Array.from(groups, ([group, items]) => ({ group, items }));
+  entries.sort(
+    (a, b) =>
+      a.items[0].provider.localeCompare(b.items[0].provider) ||
+      a.group.localeCompare(b.group),
+  );
+  const at = entries.findIndex((e) => e.items.some((m) => m.id === info.id));
+  if (at > 0) entries.unshift(...entries.splice(at, 1));
+  const keyword = query.trim().toLowerCase();
+  const hit = (m: Preset) =>
+    !keyword ||
+    [modelName(m, info.choices), m.provider, m.model, m.host, m.id].some((v) =>
+      v?.toLowerCase().includes(keyword),
+    );
   return (
     <div className={"modelSlot" + (selected ? "" : " unconfigured")}>
       <Picker
         kind="model"
         level={adjustable ? levelName[selected.thinking!] : undefined}
-        onClose={() => expand(false)}
+        onClose={() => {
+          expand(false);
+          setQuery("");
+        }}
         label={
           name +
           (selected && duplicate(selected)
@@ -342,27 +366,63 @@ export function ModelPicker({
           />
         ) : info.choices.length > 0 ? (
           <>
-            <p>
-              {status}
-              {selected?.api && " · 当前推理等级由服务端决定"}
-            </p>
-            {info.choices.map((m) => (
-              <button
-                key={m.id}
-                aria-pressed={m.id === selected?.id}
-                onClick={() => select(m.id!)}
-              >
-                <span>
-                  {modelName(m, info.choices)}
-                  {duplicate(m) && " · " + m.id?.slice(0, 6)}
-                  {m.id === info.id && " · 默认"}
-                  <small>
-                    {m.provider} · {m.model} · {m.host}
-                  </small>
-                </span>
-                {selected?.id === m.id && <Icon name="check" />}
-              </button>
-            ))}
+            {info.choices.length > 6 && (
+              <label className="modelFilter">
+                <Icon name="search" />
+                <input
+                  type="search"
+                  aria-label="搜索模型"
+                  placeholder="搜索模型"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+            )}
+            <div className="modelList">
+              <p>
+                {status}
+                {selected?.api && " · 当前推理等级由服务端决定"}
+              </p>
+              {entries.map((e) => {
+                const items = e.items.filter(hit);
+                if (!items.length) return null;
+                const first = e.items[0];
+                return (
+                  <Fragment key={e.group}>
+                    <p className="groupHead">
+                      {first.provider}
+                      {entries.some(
+                        (other) =>
+                          other.group !== e.group &&
+                          other.items[0].provider === first.provider,
+                      ) && " · " + e.group.slice(0, 6)}
+                      {" · " + first.host}
+                    </p>
+                    {items.map((m) => (
+                      <button
+                        key={m.id}
+                        title={[
+                          m.provider,
+                          m.model,
+                          m.host,
+                          status,
+                        ].join(" · ")}
+                        aria-pressed={m.id === selected?.id}
+                        onClick={() => select(m.id!)}
+                      >
+                        <span>
+                          {modelName(m, info.choices)}
+                          {duplicate(m) && " · " + m.id?.slice(0, 6)}
+                          {m.id === info.id && " · 默认"}
+                        </span>
+                        {selected?.id === m.id && <Icon name="check" />}
+                      </button>
+                    ))}
+                  </Fragment>
+                );
+              })}
+              {keyword && !info.choices.some(hit) && <p>没有匹配模型</p>}
+            </div>
             <hr />
             <button onClick={() => settings(true)}>
               <Icon name="plus" />

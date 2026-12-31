@@ -398,6 +398,53 @@
 .discoverBar h3 {
   font-size: 14px;
 }
+.foldToggle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  color: var(--muted);
+}
+.accountHead {
+  justify-content: flex-start;
+}
+.accountHead .connectionActions {
+  margin-left: auto;
+}
+.foldToggle svg {
+  width: 15px;
+  height: 15px;
+}
+.accountSummary {
+  border-top: 1px solid var(--line);
+  padding: 11px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rowMore {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 6px 7px;
+  border-color: transparent;
+}
+.rowMenu {
+  position: fixed;
+  margin: 0;
+  padding: 4px;
+  min-width: 128px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 8px 24px #0002;
+}
+.rowMenu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
 .discoverBar {
   border-top: 1px solid var(--edge);
   padding: 16px 0 10px;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { request } from "./client.js";
 import { Icon } from "./Icon.js";
 import "./settings.css";
@@ -260,6 +260,18 @@ function Models({
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group)!.push(m);
   }
+  const entries = Array.from(groups, ([group, items]) => ({ group, items }));
+  entries.sort(
+    (a, b) =>
+      Number(!a.items.some((m) => m.id === info.id)) -
+        Number(!b.items.some((m) => m.id === info.id)) ||
+      a.items[0].provider.localeCompare(b.items[0].provider) ||
+      a.group.localeCompare(b.group),
+  );
+  const defaultGroup = entries.find((e) =>
+    e.items.some((m) => m.id === info.id),
+  )?.group;
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [error, warn] = useState("");
   async function save(body: object) {
     wait(true);
@@ -301,11 +313,25 @@ function Models({
     );
   return (
     <>
-      {Array.from(groups, ([group, items]) => {
+      {entries.map(({ group, items }) => {
         const first = items[0];
+        const expanded =
+          folded[group] ??
+          (entries.length === 1 || group === defaultGroup);
+        const fallback = items.find((m) => m.id === info.id);
         return (
           <div key={group} className="accountPanel">
             <div className="accountHead">
+              <button
+                className="foldToggle"
+                aria-expanded={expanded}
+                aria-label={
+                  expanded ? "收起此连接的模型" : "展开此连接的模型"
+                }
+                onClick={() => setFolded({ ...folded, [group]: !expanded })}
+              >
+                <Icon name={expanded ? "down" : "right"} />
+              </button>
               <div className="connectionInfo">
                 <h3>
                   {first.provider}
@@ -353,40 +379,45 @@ function Models({
                 </button>
               </div>
             </div>
-            {items.map((c) => (
-              <div className="accountModel" key={c.id}>
-                <div className="connectionInfo">
-                  <h3>
-                    {c.model}
-                    {c.id === info.id && <small>默认</small>}
-                  </h3>
-                  <p>
-                    工具{c.usedTools ? "已调用" : capabilityText(c.tools)} ·
-                    图片{c.usedImage ? "已提交成功" : capabilityText(c.vision)}
-                  </p>
-                  <p>最近请求 · {c.lastRequest ?? "本次启动尚无结果"}</p>
-                </div>
-                <div className="connectionActions">
-                  <button
-                    disabled={busy || running}
-                    onClick={() => {
-                      select(c.id!);
-                      close();
-                    }}
-                  >
-                    本次使用
-                  </button>
-                  {c.id !== info.id && (
+            {expanded ? (
+              items.map((c) => (
+                <div className="accountModel" key={c.id}>
+                  <div className="connectionInfo">
+                    <h3>
+                      {c.model}
+                      {c.id === info.id && <small>默认</small>}
+                    </h3>
+                    <p>
+                      工具{c.usedTools ? "已调用" : capabilityText(c.tools)} ·
+                      图片{c.usedImage ? "已提交成功" : capabilityText(c.vision)} ·
+                      最近请求 · {c.lastRequest ?? "本次启动尚无结果"}
+                    </p>
+                  </div>
+                  <div className="connectionActions">
                     <button
-                      disabled={busy}
-                      onClick={() => save({ action: "default", id: c.id })}
+                      disabled={busy || running}
+                      onClick={() => {
+                        select(c.id!);
+                        close();
+                      }}
                     >
-                      设为默认
+                      本次使用
                     </button>
-                  )}
+                    {c.id !== info.id && (
+                      <RowMenu
+                        busy={busy}
+                        onDefault={() => save({ action: "default", id: c.id })}
+                      />
+                    )}
+                  </div>
                 </div>
+              ))
+            ) : (
+              <div className="accountSummary">
+                {items.length} 个模型
+                {fallback && " · 默认：" + fallback.model}
               </div>
-            ))}
+            )}
           </div>
         );
       })}
@@ -402,6 +433,56 @@ function Models({
         添加模型服务
       </button>
       {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+function RowMenu({
+  busy,
+  onDefault,
+}: {
+  busy: boolean;
+  onDefault: () => void;
+}) {
+  const id = useId(),
+    trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={trigger}
+        className="rowMore"
+        aria-label="更多操作"
+        aria-haspopup="menu"
+        disabled={busy}
+        popoverTarget={id}
+      >
+        <Icon name="more" />
+      </button>
+      <div
+        id={id}
+        popover="auto"
+        className="rowMenu"
+        role="menu"
+        onBeforeToggle={(e) => {
+          if (e.newState !== "open") return;
+          const r = trigger.current!.getBoundingClientRect(),
+            box = e.currentTarget;
+          box.style.top =
+            (r.bottom + 44 <= innerHeight ? r.bottom + 4 : r.top - 40) + "px";
+          box.style.left = Math.max(8, r.right - 128) + "px";
+        }}
+      >
+        <button
+          role="menuitem"
+          disabled={busy}
+          onClick={(e) => {
+            (e.currentTarget.closest("[popover]") as HTMLElement)?.hidePopover();
+            onDefault();
+          }}
+        >
+          设为默认
+        </button>
+      </div>
     </>
   );
 }

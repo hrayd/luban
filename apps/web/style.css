@@ -774,14 +774,16 @@ article summary:hover {
   padding: 5px 9px;
   text-align: left;
 }
-.projectFilter {
+.projectFilter,
+.modelFilter {
   display: flex;
   align-items: center;
   gap: 7px;
   padding: 5px 9px;
   color: var(--muted);
 }
-.projectFilter input {
+.projectFilter input,
+.modelFilter input {
   min-width: 0;
   width: 100%;
   padding: 0;
@@ -801,6 +803,27 @@ article summary:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.modelMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.modelMenu > button,
+.modelMenu > hr,
+.modelMenu > label {
+  flex: none;
+}
+.modelList {
+  overflow-y: auto;
+  min-height: 0;
+}
+.modelList button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.groupHead {
+  font-weight: 600;
 }
 .choices hr {
   border-color: var(--line);

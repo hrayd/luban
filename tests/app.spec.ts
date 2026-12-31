@@ -985,7 +985,9 @@ async function checkConnections(web?: Page) {
     await page.getByText("取消切换").click();
     await expect(draft).toHaveValue("保留的要求");
     await settings.click();
-    await page.getByText("设为默认").click();
+    await page.getByRole("button", { name: "展开此连接的模型" }).click();
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "设为默认" }).click();
     await expect(draft).toBeVisible();
     await settings.click();
     page.once("dialog", (d) => d.accept());
@@ -1310,7 +1312,7 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await button("发送").click();
     await expect(page.locator("article")).toContainText("当前模型 fiction-chat-new");
     await picker.click();
-    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-flash" }).click();
+    await page.locator(".choices:popover-open button").filter({ hasText: "DeepSeek Flash" }).click();
     await page.locator("textarea").fill("验证当前模型");
     await button("发送").click();
     await expect(page.locator("article")).toContainText("当前模型 deepseek-flash");
@@ -1328,7 +1330,7 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await expect(picker).toBeVisible();
     await picker.click();
     await expect(page.getByRole("slider")).toHaveCount(0);
-    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-flash" }).click();
+    await page.locator(".choices:popover-open button").filter({ hasText: "DeepSeek Flash" }).click();
     await picker.click();
     const slider = page.getByRole("slider", { name: "推理等级" });
     await expect(slider).toBeVisible();
@@ -1348,11 +1350,11 @@ test("one key enables multiple remote models and routes workbench requests", asy
     await page.locator(".choices:popover-open").screenshot({ path: testInfo.outputPath("effort.png") });
     await button("切换模型").click();
     await expect(page.locator(".choices:popover-open button[aria-pressed]")).toHaveCount(3);
-    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-v4-pro" }).click();
+    await page.locator(".choices:popover-open button").filter({ hasText: "DeepSeek v4-pro" }).click();
     await expect(picker).toContainText("高");
     await picker.click();
     await button("切换模型").click();
-    await page.locator(".choices:popover-open button").filter({ hasText: "deepseek-flash" }).click();
+    await page.locator(".choices:popover-open button").filter({ hasText: "DeepSeek Flash" }).click();
     await expect(picker).toContainText("低");
     await page.getByRole("button", { name: /色主题/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
