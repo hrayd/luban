@@ -469,6 +469,12 @@ test("process timing survives reopen and Pi phases stay separate from unmarked t
     { role: "Luban", text: "进度", commentary: true },
     { role: "Luban", text: "保留答复" },
   ]);
+  last.stopReason = "toolUse";
+  last.content.push({ type: "toolCall", id: "example", name: "read", arguments: {} });
+  save();
+  expect(open().view(id).messages.at(-1)).toMatchObject({
+    text: "进度保留答复", commentary: true,
+  });
   last.stopReason = "length";
   save();
   expect(open().view(id).messages[0].completed).toBe(false);

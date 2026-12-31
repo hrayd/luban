@@ -19,7 +19,7 @@ import {
   mkdirSync,
   readFileSync,
 } from "node:fs";
-import { join, dirname, isAbsolute, relative, extname } from "node:path";
+import { join, dirname, isAbsolute, relative, extname, normalize } from "node:path";
 import {
   CURRENT_SESSION_VERSION,
   createAgentSession,
@@ -260,7 +260,7 @@ function project(
         let line: Line | undefined;
         for (const block of m.content) {
           if (block.type !== "text" || !block.text) continue;
-          const progress = commentary(block.textSignature);
+          const progress = m.stopReason === "toolUse" || commentary(block.textSignature);
           if (line && !!line.commentary === progress) line.text += block.text;
           else {
             line = {
@@ -361,7 +361,7 @@ function project(
           /\[Showing (?:lines|last)|truncated/i.test(text),
         file:
           !m.isError && ["write", "edit"].includes(m.toolName)
-            ? path
+            ? path && normalize(path)
             : !m.isError && m.toolName.startsWith("office_")
               ? d?.output
               : undefined,

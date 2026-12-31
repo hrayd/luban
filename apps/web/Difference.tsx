@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 export function Difference({
   value,
-  anchor,
+  inline = false,
+  focus = false,
 }: {
   value: string;
-  anchor?: string;
+  inline?: boolean;
+  focus?: boolean;
 }) {
   const lines = value.split("\n");
   const changed = (s: string) => /^[+-]\s*\d+ /.test(s);
@@ -14,7 +16,7 @@ export function Difference({
   const box = useRef<HTMLPreElement>(null),
     saved = useRef<number | undefined>(undefined);
   const [index, setIndex] = useState(0);
-  function show(i: number) {
+  function show(i: number, local = false) {
     setIndex(i);
     const pre = box.current;
     if (!pre) return;
@@ -22,7 +24,7 @@ export function Difference({
     const article = pre.closest("article");
     if (!row || !article) return;
     // The diff viewport can be taller than the visible conversation on narrow screens.
-    for (const pane of [pre, article]) {
+    for (const pane of local ? [pre] : [pre, article]) {
       const rect = row.getBoundingClientRect();
       pane.scrollTop +=
         rect.top +
@@ -30,22 +32,12 @@ export function Difference({
         (pane.getBoundingClientRect().top + pane.clientHeight / 2);
     }
   }
+  useLayoutEffect(() => {
+    if (inline && starts.length) show(0, !focus);
+  }, [inline, value, focus]);
   if (!starts.length) return <small>没有可定位的变更，请核对文件。</small>;
-  return (
-    <details
-      id={anchor && "diff-" + anchor}
-      className="tool changes"
-      onToggle={(e) => {
-        const article = e.currentTarget.closest("article");
-        if (!article) return;
-        if (e.currentTarget.open) {
-          saved.current = article.scrollTop;
-          show(0);
-        } else if (saved.current !== undefined)
-          article.scrollTop = saved.current;
-      }}
-    >
-      <summary>查看差异</summary>
+  const body = (
+    <>
       {starts.length > 1 && (
         <div>
           <button disabled={!index} onClick={() => show(index - 1)}>
@@ -72,6 +64,24 @@ export function Difference({
           </span>
         ))}
       </pre>
+    </>
+  );
+  if (inline) return <div className="tool changes">{body}</div>;
+  return (
+    <details
+      className="tool changes"
+      onToggle={(e) => {
+        const article = e.currentTarget.closest("article");
+        if (!article) return;
+        if (e.currentTarget.open) {
+          saved.current = article.scrollTop;
+          show(0);
+        } else if (saved.current !== undefined)
+          article.scrollTop = saved.current;
+      }}
+    >
+      <summary>查看差异</summary>
+      {body}
     </details>
   );
 }

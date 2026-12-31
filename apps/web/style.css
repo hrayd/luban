@@ -1513,42 +1513,71 @@ aside small {
   color: var(--muted);
 }
 .runReview {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 14px;
+  border-block: 1px solid var(--line);
+  padding: 7px 0;
 }
-.runReview summary {
-  font-weight: 550;
+.runReview > summary {
+  width: fit-content;
+  list-style: none;
+  padding-left: 0;
+  color: var(--muted);
 }
-.runReview summary small {
-  color: inherit;
+.runReview > summary::before {
+  content: "›";
+  display: inline-block;
+  width: 18px;
+}
+.runReview[open] > summary::before {
+  content: "⌄";
 }
 .runReview small {
-  display: block;
   font-size: 12px;
-  font-weight: 400;
   color: var(--muted);
-  margin-top: 5px;
+  overflow-wrap: anywhere;
 }
-.runReview > div {
+.fileRow, .fileLabel {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 8px 0;
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-}
-.runReview :is(bdi, code) {
-  flex: 1 1 180px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+  min-height: 32px;
+}
+.fileLabel {
+  flex: 1;
+  padding: 0;
+  text-align: left;
+}
+.fileLabel svg, .fileLabel small, .locate {
+  flex: none;
+}
+.fileLabel bdi, .fileLabel span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fileLabel bdi {
   color: var(--ink);
   font-weight: 550;
-  white-space: pre-wrap;
+  flex-shrink: 0;
+  max-width: 65%;
 }
-.runReview button {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.fileLabel span {
+  flex: 1;
+}
+.locate {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+}
+@media (hover: hover) {
+  .fileRow:not(:hover, :focus-within) .locate {
+    opacity: 0;
+  }
+}
+@media (max-width: 760px) {
+  .fileRow { flex-wrap: wrap; gap: 0 4px; }
+  .fileRow > small { order: 1; width: 100%; padding-left: 25px; }
+  .fileLabel bdi { max-width: calc(100% - 78px); }
 }
 .model:has(small) {
   border-radius: 18px;

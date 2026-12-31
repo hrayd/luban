@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Difference } from "./Difference.js";
 import { Icon } from "./Icon.js";
 import Markdown from "react-markdown";
@@ -74,20 +75,6 @@ function AttachmentCards({
   );
 }
 
-function jump(id: string, diff = false) {
-  const target = document.getElementById((diff ? "diff-" : "tool-") + id);
-  if (!target) return;
-  const details =
-    target instanceof HTMLDetailsElement
-      ? target
-      : target.querySelector("details");
-  const process = target.closest<HTMLDetailsElement>("details.process");
-  if (process) process.open = true;
-  if (details) details.open = true;
-  details?.querySelector("summary")?.focus({ preventScroll: true });
-  target.scrollIntoView({ block: "center" });
-}
-
 function elapsed(ms?: number) {
   if (ms === undefined) return "执行过程";
   const seconds = Math.floor(ms / 1000);
@@ -115,17 +102,40 @@ export function Messages({
   let request: Line | undefined;
   let steps: React.ReactNode[] = [];
   let position = 0;
+  let writes: Line[] = [];
+  let review: Line["review"];
   function flush() {
-    if (!steps.length) return;
-    rows.splice(
-      position,
-      0,
-      <details className="process" key={"process-" + position}>
-        <summary>{elapsed(request?.elapsedMs)}</summary>
-        <div>{steps}</div>
-      </details>,
-    );
+    const folded = request?.completed;
+    const process = folded ? steps : rows;
+    for (const command of review?.commands ?? []) {
+      if (!command.anchor)
+        process.push(
+          <div className="projectNote" key={"command-" + process.length}>
+            {command.command} · {command.result}
+          </div>,
+        );
+    }
+    if (steps.length)
+      rows.splice(
+        position,
+        0,
+        <details className="process" key={"process-" + position}>
+          <summary>{elapsed(request?.elapsedMs)}</summary>
+          <div>{steps}</div>
+        </details>,
+      );
+    if (review || writes.length)
+      rows.push(
+        <Review
+          key={"review-" + position}
+          review={review}
+          writes={writes}
+          open={open}
+        />,
+      );
     steps = [];
+    writes = [];
+    review = undefined;
   }
   for (const [i, line] of lines.entries()) {
     if (line.role === "你") {
@@ -148,74 +158,134 @@ export function Messages({
     );
     if (fold) steps.push(content);
     else rows.push(content);
-    if (line.tool && (line.file || line.diff))
-      rows.push(<Content key={"file-" + i} line={line} open={open} />);
-    if (line.review)
-      rows.push(
-        <Review key={"review-" + i} review={line.review} open={open} />,
-      );
+    if (line.review) review = line.review;
+    if (line.tool && (line.file || line.diff)) {
+      if (fold && line.file && (line.tool === "edit" || line.tool === "write"))
+        writes.push(line);
+      else rows.push(<Content key={"file-" + i} line={line} open={open} />);
+    }
   }
   flush();
   return <>{rows}</>;
 }
 
+type FileChange = {
+  path: string;
+  status?: string;
+  deleted?: boolean;
+  operations: Line[];
+};
+
 function Review({
   review,
+  writes,
   open,
 }: {
-  review: NonNullable<Line["review"]>;
+  review: Line["review"];
+  writes: Line[];
   open: Props["open"];
 }) {
+  const files = new Map<string, FileChange>();
+  for (const line of writes) {
+    const path = line.file!;
+    if (!files.has(path)) files.set(path, { path, operations: [] });
+    files.get(path)!.operations.push(line);
+  }
+  const written = files.size;
+  for (const f of review?.files ?? []) {
+    const existing = files.get(f.path);
+    if (existing || !f.actions.length)
+      files.set(f.path, { ...f, operations: existing?.operations ?? [] });
+  }
+  const extra = files.size - written;
+  const title = [
+    written && "已变更 " + written + " 个文件",
+    extra && extra + " 个路径待核对",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
-      {review.note && <div className="projectNote">{review.note}</div>}
-      {review.summary && (
+      {review?.note && <div className="projectNote">{review.note}</div>}
+      {!!review?.warnings.length && (
+        <div className="projectNote">{review.warnings.join(" · ")}</div>
+      )}
+      {!!files.size && (
         <details className="runReview">
-          <summary>
-            {review.summary}
-            {review.warnings.length > 0 && (
-              <small>{review.warnings.join(" · ")}</small>
-            )}
-          </summary>
-          {review.details?.map((text) => (
+          <summary>{title}</summary>
+          {[...files.values()].map((file) => (
+            <FileRow key={file.path} file={file} open={open} />
+          ))}
+          {review?.details?.map((text) => (
             <small key={text}>{text}</small>
-          ))}
-          {review.files.map((f) => (
-            <div key={f.path}>
-              <bdi>{f.path}</bdi>
-              <span>
-                {[...new Set(f.actions)]
-                  .map(
-                    (a) =>
-                      a + " " + f.actions.filter((x) => x === a).length + " 次",
-                  )
-                  .join(" · ")}{" "}
-                {f.status}
-              </span>
-              {f.diffs.map((id, i) => (
-                <button key={id} onClick={() => jump(id, true)}>
-                  差异 {i + 1}
-                </button>
-              ))}
-              {!f.deleted && (
-                <button onClick={() => open(f.path)}>定位文件</button>
-              )}
-            </div>
-          ))}
-          {review.commands.map((c, i) => (
-            <div key={i}>
-              <code>{c.command}</code>
-              <span>{c.result}</span>
-              {c.anchor && (
-                <button onClick={() => jump(c.anchor!)}>查看输出</button>
-              )}
-            </div>
           ))}
         </details>
       )}
     </>
   );
 }
+
+function FileRow({ file, open }: { file: FileChange; open: Props["open"] }) {
+  const [expanded, toggle] = useState(false);
+  const { path, operations, status } = file;
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const edits = operations.filter((line) => line.tool === "edit" || line.diff);
+  const label = (
+    <>
+      <Icon name={edits.length ? (expanded ? "down" : "right") : "file"} />
+      <bdi>{path.slice(index + 1)}</bdi>
+      <span>{index > 0 && path.slice(0, index)}</span>
+      {operations.length > 1 && <small>{operations.length} 次</small>}
+    </>
+  );
+  return (
+    <div className="fileChange">
+      <div className="fileRow">
+        {edits.length ? (
+          <button
+            className="fileLabel"
+            title={path}
+            aria-expanded={expanded}
+            onClick={() => toggle(!expanded)}
+          >
+            {label}
+          </button>
+        ) : (
+          <div className="fileLabel" title={path}>
+            {label}
+          </div>
+        )}
+        {status && <small>{status}</small>}
+        {!file.deleted && (
+          <button
+            className="locate"
+            title="打开所在文件夹"
+            aria-label={"定位文件 " + path}
+            onClick={() => open(path)}
+          >
+            <Icon name="folder" />
+          </button>
+        )}
+      </div>
+      {expanded &&
+        edits.map((line, i) => (
+          <div key={i}>
+            {edits.length > 1 && <small>第 {i + 1} 次编辑</small>}
+            {line.diff ? (
+              <Difference
+                inline
+                focus={i === edits.findIndex((edit) => edit.diff)}
+                value={line.diff}
+              />
+            ) : (
+              <small>没有可用差异，请打开文件核对。</small>
+            )}
+          </div>
+        ))}
+    </div>
+  );
+}
+
 function ToolDetails({ line: m }: { line: Line }) {
   if (!m.tool) return null;
   return (
@@ -253,7 +323,7 @@ function Content({ line: m, open, restore, blocked, openAttachment }: Props) {
           </div>
         )}
         {m.diff ? (
-          <Difference value={m.diff} anchor={m.anchor} />
+          <Difference value={m.diff} />
         ) : m.file && m.tool === "edit" ? (
           <small>没有可用差异，请打开文件核对。</small>
         ) : null}

@@ -1981,6 +1981,7 @@ test("round two stable target, request recovery and visible differences", async 
             file: "纪要.md",
             diff,
           },
+          { role: "工具结果", tool: "edit", file: "纪要.md", text: "再次修改", diff: "+1 再次修改" },
           { role: "Luban", text: "核对完成" },
         ],
       };
@@ -2012,16 +2013,22 @@ test("round two stable target, request recovery and visible differences", async 
       await process.locator(":scope > summary").click();
       await expect(page.getByText("正在核对原文")).toBeVisible();
       await expect(process.locator(".tool summary")).toHaveText([
-        /已搜索.*关键字/, /工具未执行.*grep.*src/, /已读取.*纪要.md/, /已编辑.*纪要.md/,
+        /已搜索.*关键字/, /工具未执行.*grep.*src/, /已读取.*纪要.md/, /已编辑.*纪要.md/, /已编辑.*纪要.md/,
       ]);
       await process.getByText(/工具未执行.*grep/).click();
       await expect(process.getByText("文件不存在或链接不可用")).toBeVisible();
       await process.locator(":scope > summary").click();
       const box = (await model.boundingBox())!;
-      await page.getByText("查看差异").click();
+      await expect(page.locator(".result")).toHaveCount(0);
+      await expect(page.locator(".fileRow")).toBeHidden();
+      await page.getByText("已变更 1 个文件").click();
+      await expect(page.locator(".fileRow")).toHaveCount(1);
+      await page.locator(".fileLabel").click();
+      await expect(page.getByText("第 2 次编辑")).toBeVisible();
+      await expect(page.locator(".changes")).toHaveCount(2);
       await expect(page.locator(".removed")).toBeInViewport({ ratio: 1 });
       await page.getByText("下一处").click();
-      await expect(page.locator(".added").last()).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".changes").first().locator(".added").last()).toBeInViewport({ ratio: 1 });
       await page.screenshot({
         path: info.outputPath("diff-" + width + ".png"),
       });
@@ -2319,27 +2326,26 @@ test("coding review from CLI to desktop and web", async ({
     await web.goto(await openFromButton(app, desk));
     for (const page of [desk, web]) {
       const card = page.locator(".runReview");
-      await expect(page.locator(".projectNote, footer .materialNote")).toHaveCount(0);
-      await expect(card.locator("summary")).toContainText("含原有修改");
+      await expect(page.locator("footer .materialNote")).toHaveCount(0);
+      await expect(page.locator(".projectNote")).toContainText("含原有修改");
       await expect(card.locator("summary")).not.toContainText("Git 状态未变");
       await card.locator("summary").click();
       await expect(card).toContainText("已有修改");
       await expect(card.getByText(/Git 状态未变/)).toBeVisible();
       await expect(card).toContainText("generated.txt");
       await expect(card).toContainText("来源未确认");
-      await expect(card).toContainText("退出码 1");
-      await expect(card).toContainText("退出码 0");
-      await card.getByText("差异 1").click();
+      await expect(page.locator(".result")).toHaveCount(0);
+      await card.locator(".fileLabel").filter({hasText:"check.cjs"}).click();
       await expect(page.locator(".added")).toContainText("exit(0)");
       await expect(page.locator(".process")).toHaveCount(1);
       await expect(page.locator(".process .tool")).toHaveCount(3);
       await expect(page.locator(".process .tool summary").first()).toBeHidden();
-      await card.getByText("查看输出").last().click();
-      await expect(page.locator(".process[open] .tool[open] pre")).toBeVisible();
-      await card.getByText("查看输出").first().click();
-      await expect(
-        page.locator("details.tool[open] pre").first(),
-      ).toContainText("code 1");
+      await page.locator(".process > summary").click();
+      const commands = page.locator(".process .tool summary");
+      await commands.filter({hasText:"退出码 0"}).click();
+      await expect(page.locator(".process .tool[open] pre")).toBeVisible();
+      await commands.filter({hasText:"退出码 1"}).click();
+      await expect(page.locator(".process .tool[open] pre").first()).toContainText("code 1");
     }
     await web.getByText("知道了", { exact: true }).click();
     await web.setViewportSize({ width: 340, height: 1000 });
