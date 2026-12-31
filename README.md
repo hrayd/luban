@@ -101,7 +101,7 @@ pnpm dev:web
 - [模型接入](docs/模型接入.md)
 - [办公文件与技能](docs/办公文件与技能.md)
 - [工作区权限与隔离](docs/工作区权限与隔离.md)
-- [Windows 构建指南](docs/0.1.0/windows-build.md)
+- [构建指南（Windows / macOS）](docs/0.1.0/build.md)
 
 ## 致谢
 

@@ -4,7 +4,7 @@
 
 **当前项**　[P4.2 固定候选构建](#candidate) · 进行中，本机准备 5/5。主计划剩 8 项，准备工作独立计数。
 
-**下一步**　[C08 本机复验](#c08-recheck) 已通过。C07 已取得 Windows 安装包，待按[构建指南](../docs/0.1.0/windows-build.md)补核源码提交、构建环境、随包资源和许可。C06 记录实际设备与系统要求，[C09 双平台公开下载已核验](#rc1-release)，待补齐安装说明，C10 交接。
+**下一步**　[C08 本机复验](#c08-recheck) 已通过。C07 已取得 Windows 安装包，待按[构建指南](../docs/0.1.0/build.md)补核源码提交、构建环境、随包资源和许可。C06 记录实际设备与系统要求，[C09 双平台公开下载已核验](#rc1-release)，待补齐安装说明，C10 交接。
 
 **临时专项**　[会话轮次导航](#turn-navigation) Web 人工验收通过。[会话编辑详情](#turn-files) 双入口与弹窗已通过定向自验，Web 与 Host 已更新。[会话自动标题](#auto-title) 已通过隔离验收，Web 与 Host 已更新，原页显示待确认。[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。前两者后续候选构建需纳入回归。[会话附件展示](#attachment-display) ATT-01–ATT-04 及审查修复已通过隔离验收。Pi 提示原样显示，新消息按附件记录展示文档卡。待重启开发版后目检旧会话、应用内图片预览和文档打开。
 
@@ -1240,7 +1240,7 @@ P2.3 按工作目录关联已打开的项目，项目块及项目各自折叠，
 
 <a id="c07-build"></a>
 
-**C07 · Windows 构建交接，待验**　已补[Windows x64 构建指南](../docs/0.1.0/windows-build.md)。远端 main 核对至 4100632，已含构建所需代码。可选的本地源码压缩包 Luban-0.1.0-source-4100632.zip 仅含构建输入和相关说明。在 macOS 解压后以冻结锁文件离线安装，类型检查、构建及 electron-builder 配置校验通过。Windows MSVC 版 rg 15.1.0 和 fd 10.3.0 两份 ZIP 的 SHA-256 与文件路径匹配 scripts/resources.mjs。未在 Windows 执行 PowerShell 或 NSIS，待记录 Windows 版本、工具版本、源码、安装程序文件名、大小和 SHA-256，再核验随包资源及许可。普通账号首次试装另记 P1.9。
+**C07 · Windows 构建交接，待验**　已补[Windows x64 构建指南](../docs/0.1.0/build.md)（后扩为 Windows / macOS 通用指南）。远端 main 核对至 4100632，已含构建所需代码。可选的本地源码压缩包 Luban-0.1.0-source-4100632.zip 仅含构建输入和相关说明。在 macOS 解压后以冻结锁文件离线安装，类型检查、构建及 electron-builder 配置校验通过。Windows MSVC 版 rg 15.1.0 和 fd 10.3.0 两份 ZIP 的 SHA-256 与文件路径匹配 scripts/resources.mjs。未在 Windows 执行 PowerShell 或 NSIS，待记录 Windows 版本、工具版本、源码、安装程序文件名、大小和 SHA-256，再核验随包资源及许可。普通账号首次试装另记 P1.9。
 
 <a id="matrix"></a>
 ## 双平台候选验收
