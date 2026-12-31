@@ -178,7 +178,7 @@ function project(
 
   const calls = new Map<
     string,
-    { path?: string; output?: string; command?: string; pattern?: string }
+    { path?: string; output?: string; command?: string; pattern?: string; content?: unknown }
   >();
   function push(line: Line, index: number) {
     if (history) {
@@ -321,6 +321,7 @@ function project(
       continue;
     }
     const args = calls.get(m.toolCallId);
+    calls.delete(m.toolCallId);
     const path =
       typeof args?.path === "string"
         ? isAbsolute(args.path)
@@ -353,7 +354,9 @@ function project(
             .filter(Boolean)
             .join(" "),
         text: (skill ? args?.path + "\n" : "") + m.toolName + " · " + text,
-        diff: d?.diff,
+        diff: typeof d?.diff === "string" ? d.diff : undefined,
+        written: !m.isError && m.toolName === "write" && typeof args?.content === "string"
+          ? args.content : undefined,
         exit: d?.exit,
         truncated:
           d?.truncated ||

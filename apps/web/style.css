@@ -671,36 +671,33 @@ aside > button svg,
 .contextMeter:is(:hover, :focus-within) [role="tooltip"] {
   display: block;
 }
-.process > summary {
-  width: fit-content;
-  padding-left: 0;
-  font-size: 14px;
+.turnActions, .operation, .editLink, .turnActions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.turnActions { gap: 4px 22px; flex-wrap: wrap; }
+.turnActions button, .editLink {
+  padding: 5px 0;
   line-height: 1.55;
 }
-article summary {
-  color: light-dark(#909094, #aaa);
+.turnActions button, .operation, article summary {
+  color: light-dark(#818186, #aaa);
 }
-article summary:hover {
+.operation { font-size: 13px; overflow-wrap: anywhere; }
+.turnActions button:hover, .editLink:hover, article summary:hover {
   color: var(--ink);
   background: transparent;
 }
-.process > div {
+.turnActions svg, .editLink svg { width: 13px; height: 13px; flex: none; }
+.process, .fileList {
   margin: 4px 0 10px 5px;
   padding-left: 14px;
   border-left: 1px solid var(--line);
 }
-.process > summary,
-.tool summary {
-  list-style: none;
-}
-.process > summary:after,
-.tool summary:after {
-  content: "　›";
-}
-.process[open] > summary:after,
-.tool[open] summary:after {
-  content: "　⌄";
-}
+.tool summary { list-style: none; }
+.tool summary:after { content: "　›"; }
+.tool[open] summary:after { content: "　⌄"; }
 .result span {
   font-weight: 550;
 }
@@ -1420,17 +1417,53 @@ aside .recentName span {
   max-height: 65px;
   overflow: auto;
 }
-.changes pre {
-  max-height: min(34vh, 330px);
+dialog.editDialog {
+  width: min(90vw, 900px);
+  max-height: 80dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 64px #0002;
+}
+.editDialog[open] { display: flex; flex-direction: column; }
+.editTitle {
+  display:flex;
+  align-items:center;
+  gap: 4px;
+  padding: 12px 14px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.editTitle > div { flex: 1; min-width: 0; }
+.editTitle bdi, .editTitle small {
+  display:block;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.editTitle bdi { font-weight: 600; }
+.editTitle button { padding: 8px; color:var(--muted); }
+.editBody {
   overflow: auto;
-  padding-inline: 0;
-  white-space: pre-wrap;
+  overscroll-behavior: contain;
+  padding-block: 12px;
+  background: var(--paper);
 }
-.changes pre span {
-  display: block;
-  padding-inline: 12px;
-  min-height: 1.5em;
+.editBody h3, .editBody small {
+  display:block;
+  padding: 6px 20px;
+  font-size: 13px;
+  color:var(--muted);
 }
+.editBody section + section { margin-top:16px; border-top:1px solid var(--line); padding-top:8px; }
+.changes { font: 13px/1.65 ui-monospace, monospace; tab-size: 4; }
+.changes > span {
+  display:grid;
+  grid-template-columns: 6ch 3ch minmax(0,1fr);
+  padding-right: 12px;
+}
+.changes i { user-select:none; font-style:normal; text-align:center; }
+.changes i:first-child { text-align:right; opacity:.55; }
+.changes code { white-space:pre-wrap; overflow-wrap:anywhere; }
 .changes .added {
   background: light-dark(#e3f5e8, #173923);
   color: light-dark(#125927, #b5f6c6);
@@ -1506,35 +1539,11 @@ aside small {
   }
 }
 
-.projectNote,
-.runReview {
-  margin: 10px 0;
-  font-size: 13px;
-  color: var(--muted);
+.projectNote, .fileList {
+  font-size:13px;
+  color:var(--muted);
 }
-.runReview {
-  border-block: 1px solid var(--line);
-  padding: 7px 0;
-}
-.runReview > summary {
-  width: fit-content;
-  list-style: none;
-  padding-left: 0;
-  color: var(--muted);
-}
-.runReview > summary::before {
-  content: "›";
-  display: inline-block;
-  width: 18px;
-}
-.runReview[open] > summary::before {
-  content: "⌄";
-}
-.runReview small {
-  font-size: 12px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
+.projectNote { margin:10px 0; }
 .fileRow, .fileLabel {
   display: flex;
   align-items: center;
@@ -1544,10 +1553,10 @@ aside small {
 }
 .fileLabel {
   flex: 1;
-  padding: 0;
+  padding: 0 4px;
   text-align: left;
 }
-.fileLabel svg, .fileLabel small, .locate {
+.fileLabel svg, .locate {
   flex: none;
 }
 .fileLabel bdi, .fileLabel span {
@@ -1573,11 +1582,6 @@ aside small {
   .fileRow:not(:hover, :focus-within) .locate {
     opacity: 0;
   }
-}
-@media (max-width: 760px) {
-  .fileRow { flex-wrap: wrap; gap: 0 4px; }
-  .fileRow > small { order: 1; width: 100%; padding-left: 25px; }
-  .fileLabel bdi { max-width: calc(100% - 78px); }
 }
 .model:has(small) {
   border-radius: 18px;

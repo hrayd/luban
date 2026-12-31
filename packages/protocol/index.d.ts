@@ -47,6 +47,7 @@ export type Line = {
   input?: string;
   file?: string;
   diff?: string;
+  written?: string;
   exit?: number;
   truncated?: boolean;
 };

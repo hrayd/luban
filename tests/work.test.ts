@@ -46,7 +46,9 @@ test("Pi writes, streams, restores and stops", async () => {
     'throw Error("foreign")',
   );
   writeFileSync(join(view.cwd, "AGENTS.md"), "foreign-marker");
+  writeFileSync(join(view.cwd, "会议纪要.md"), "后来修改");
   const restored = new Work(data, parent, () => {});
+  expect(restored.view(id).messages.find(m => m.tool === "write")?.written).toBe("绿组待确认");
   expect(restored.view(id).messages.at(-1)?.text).toBe("已完成");
   expect(() =>
     restored.start("继续", "fake-key", id, getModel("openai", "gpt-6-luna")!),

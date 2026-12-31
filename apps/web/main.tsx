@@ -353,7 +353,7 @@ function Desk() {
       (state?.view?.running ||
         !end.current
           ?.closest("article")
-          ?.querySelector(".changes[open], .runReview[open], .process[open]"))
+          ?.querySelector(".turnActions [aria-expanded='true'], .editDialog[open]"))
     )
       latest();
   }, [state?.view?.messages]);

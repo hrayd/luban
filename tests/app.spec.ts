@@ -1982,6 +1982,8 @@ test("round two stable target, request recovery and visible differences", async 
             diff,
           },
           { role: "工具结果", tool: "edit", file: "纪要.md", text: "再次修改", diff: "+1 再次修改" },
+          { role: "工具结果", tool: "write", file: "src/内容.ts", written: "<img src=x>\n内容", text: "写入成功" },
+          { role: "工具失败", tool: "edit", input: "失败.md", text: "没有匹配" },
           { role: "Luban", text: "核对完成" },
         ],
       };
@@ -2004,31 +2006,44 @@ test("round two stable target, request recovery and visible differences", async 
       await page.reload();
       await expect(model).toBeEnabled();
       const process = page.locator(".process");
-      await expect(process).toHaveCount(1);
+      const timing = page.getByText("用时 1 分钟 36 秒");
+      const files = page.getByText("编辑了 2 个文件");
+      await expect(process).toHaveCount(0);
       await expect(page.getByText(/已读取.*先前记录/)).toBeVisible();
-      await expect(process.locator(":scope > summary")).toHaveText("用时 1 分钟 36 秒");
       await expect(page.getByText("未标记的正文")).toBeVisible();
       await expect(page.getByText("核对完成")).toBeVisible();
       await expect(page.getByText("正在核对原文")).toBeHidden();
-      await process.locator(":scope > summary").click();
+      await timing.click();
       await expect(page.getByText("正在核对原文")).toBeVisible();
       await expect(process.locator(".tool summary")).toHaveText([
-        /已搜索.*关键字/, /工具未执行.*grep.*src/, /已读取.*纪要.md/, /已编辑.*纪要.md/, /已编辑.*纪要.md/,
+        /已搜索.*关键字/, /工具未执行.*grep.*src/, /已读取.*纪要.md/, /工具失败.*失败.md/,
       ]);
       await process.getByText(/工具未执行.*grep/).click();
       await expect(process.getByText("文件不存在或链接不可用")).toBeVisible();
-      await process.locator(":scope > summary").click();
+      const dialog = page.locator("dialog.editDialog");
+      await process.locator(".editLink").nth(1).click();
+      await expect(dialog.locator(".changes")).toHaveCount(1);
+      await expect(dialog).toContainText("再次修改");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
       const box = (await model.boundingBox())!;
-      await expect(page.locator(".result")).toHaveCount(0);
-      await expect(page.locator(".fileRow")).toBeHidden();
-      await page.getByText("已变更 1 个文件").click();
-      await expect(page.locator(".fileRow")).toHaveCount(1);
-      await page.locator(".fileLabel").click();
-      await expect(page.getByText("第 2 次编辑")).toBeVisible();
-      await expect(page.locator(".changes")).toHaveCount(2);
-      await expect(page.locator(".removed")).toBeInViewport({ ratio: 1 });
-      await page.getByText("下一处").click();
-      await expect(page.locator(".changes").first().locator(".added").last()).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".result,.fileRow")).toHaveCount(0);
+      await files.click();
+      await expect(process).toBeVisible();
+      await timing.click();
+      await expect(process).toBeHidden();
+      await expect(page.locator(".fileRow")).toHaveCount(2);
+      await page.getByText("内容.ts").click();
+      await expect(dialog).toContainText("<img src=x>");
+      await expect(dialog.locator("img")).toHaveCount(0);
+      await page.mouse.click(2,2);
+      await expect(dialog).toHaveCount(0);
+      await page.locator(".fileLabel").first().click();
+      await expect(dialog.getByText("第 2 次编辑")).toBeVisible();
+      await expect(dialog.locator(".changes")).toHaveCount(2);
+      await expect(dialog.locator(".removed code")).toHaveText("周五");
+      await expect(dialog.locator(".added code").last()).toHaveText("再次修改");
+      await expect(dialog.locator(".removed i").first()).toHaveText("5");
       await page.screenshot({
         path: info.outputPath("diff-" + width + ".png"),
       });
@@ -2213,21 +2228,15 @@ test("round two cross-state pointer, composition and long changes on both client
           await expect(model).toBeEnabled();
           await expect(page.locator("button.workspace")).toHaveCount(0);
           await expect(page.locator(".sessionMenu button[title='/甲/归档/会议']")).toHaveCount(1);
-          await expect(page.getByText(/没有可用差异/)).toBeVisible();
-          const summary = page.getByText("查看差异");
+          await expect(page.getByRole("button",{name:"定位文件 纪要.md"})).toHaveCount(1);
+          const summary = page.locator(".editLink");
           await summary.scrollIntoViewIfNeeded();
-          const before = await page
-            .locator("article")
-            .evaluate((el) => el.scrollTop);
+          const before = await page.locator("article").evaluate(el=>el.scrollTop);
           await summary.click();
-          await expect(page.locator(".removed")).toBeInViewport({
-            ratio: 0.95,
-          });
-          await page.getByText("下一处").click();
-          await expect(page.locator(".added").last()).toBeInViewport({
-            ratio: 0.95,
-          });
-          await summary.click();
+          await expect(page.locator(".removed")).toBeInViewport({ratio:0.95});
+          await page.locator(".added").last().scrollIntoViewIfNeeded();
+          await expect(page.locator(".added").last()).toBeInViewport({ratio:0.95});
+          await page.locator(".editDialog").getByRole("button",{name:"关闭"}).click();
           await expect
             .poll(() => page.locator("article").evaluate((el) => el.scrollTop))
             .toBeCloseTo(before, 0);
@@ -2322,25 +2331,21 @@ test("coding review from CLI to desktop and web", async ({
       .filter({ hasText: "coding-check" })
       .first()
       .click({ timeout: 4000 });
-    await expect(desk.locator(".runReview")).toHaveCount(1);
+    await expect(desk.getByText("编辑了 1 个文件")).toBeVisible();
     await web.goto(await openFromButton(app, desk));
     for (const page of [desk, web]) {
-      const card = page.locator(".runReview");
       await expect(page.locator("footer .materialNote")).toHaveCount(0);
-      await expect(page.locator(".projectNote")).toContainText("含原有修改");
-      await expect(card.locator("summary")).not.toContainText("Git 状态未变");
-      await card.locator("summary").click();
-      await expect(card).toContainText("已有修改");
-      await expect(card.getByText(/Git 状态未变/)).toBeVisible();
-      await expect(card).toContainText("generated.txt");
-      await expect(card).toContainText("来源未确认");
+      await expect(page.locator(".projectNote")).toContainText("有命令需核对");
+      await page.getByText("编辑了 1 个文件").click();
+      const card = page.locator(".fileList");
+      await expect(card).not.toContainText(/已有修改|来源未确认|generated.txt/);
       await expect(page.locator(".result")).toHaveCount(0);
       await card.locator(".fileLabel").filter({hasText:"check.cjs"}).click();
       await expect(page.locator(".added")).toContainText("exit(0)");
-      await expect(page.locator(".process")).toHaveCount(1);
-      await expect(page.locator(".process .tool")).toHaveCount(3);
-      await expect(page.locator(".process .tool summary").first()).toBeHidden();
-      await page.locator(".process > summary").click();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".process")).toHaveCount(0);
+      await page.locator(".turnActions button").first().click();
+      await expect(page.locator(".process .tool")).toHaveCount(2);
       const commands = page.locator(".process .tool summary");
       await commands.filter({hasText:"退出码 0"}).click();
       await expect(page.locator(".process .tool[open] pre")).toBeVisible();
@@ -2352,19 +2357,19 @@ test("coding review from CLI to desktop and web", async ({
     await expect
       .poll(() =>
         web
-          .locator(".runReview")
+          .locator(".fileList")
           .evaluate((el) => el.scrollWidth <= el.clientWidth),
       )
       .toBe(true);
     await web
-      .locator(".runReview")
+      .locator(".fileList")
       .screenshot({ path: info.outputPath("review.png") });
-    const timing = web.locator(".process > summary");
+    const timing = web.locator(".turnActions button").first();
     const label = await timing.innerText();
     expect(label).toMatch(/^用时/);
     await web.reload();
     await expect(timing).toHaveText(label);
-    await expect(web.locator(".process[open]")).toHaveCount(0);
+    await expect(web.locator(".process")).toHaveCount(0);
     await expect(web.getByText("测试复验完成")).toBeVisible();
     const shown = await cli("show", id);
     expect(shown).not.toContain("项目约定");
@@ -2396,7 +2401,7 @@ test("coding review stays out of ordinary office work", async () => {
     await expect(desk.getByText("办公复验结束")).toBeVisible();
     await expect(desk.locator(".result")).toHaveCount(2);
     await expect(desk.locator(".result").last()).toContainText("核对.docx");
-    await expect(desk.locator(".runReview,.projectNote")).toHaveCount(0);
+    await expect(desk.locator(".fileList,.projectNote")).toHaveCount(0);
     await desk.locator(".result button").last().click();
     const cwd = await app.evaluate(() => global.opened);
     expect(readFileSync(join(cwd, "核对.docx")).subarray(0, 2).toString()).toBe(
@@ -2781,7 +2786,7 @@ test("turn navigation previews only answers and jumps through long history", asy
     await expect.poll(() => page.locator("[data-turn]").nth(4).evaluate(el =>
       Math.round(el.getBoundingClientRect().top - el.closest("article")!.getBoundingClientRect().top)
     )).toBe(16);
-    await expect(page.locator(".process[open]")).toHaveCount(0);
+    await expect(page.locator(".process")).toHaveCount(0);
     await expect(marks.nth(4)).toHaveAttribute("aria-current", "step");
     count = 101;
     await page.locator(".sessionRow").first().click();

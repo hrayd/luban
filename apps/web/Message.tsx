@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Difference } from "./Difference.js";
+import { EditDialog, available } from "./Difference.js";
 import { Icon } from "./Icon.js";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -99,6 +99,7 @@ export function Messages({
   restore?: (line: Line) => void;
   openAttachment?: (attachment: LineAttachment) => void;
 }) {
+  const [selection, inspect] = useState<Line[]>();
   const rows: React.ReactNode[] = [];
   let request: Line | undefined;
   let steps: React.ReactNode[] = [];
@@ -120,19 +121,23 @@ export function Messages({
       rows.splice(
         position,
         0,
-        <details className="process" key={"process-" + position}>
-          <summary>{elapsed(request?.elapsedMs)}</summary>
-          <div>{steps}</div>
-        </details>,
-      );
-    if (review || writes.length)
-      rows.push(
-        <Review
-          key={"review-" + position}
-          review={review}
+        <TurnActions
+          key={"actions-" + position}
+          label={elapsed(request?.elapsedMs)}
+          steps={steps}
           writes={writes}
           open={open}
+          inspect={inspect}
         />,
+      );
+    const warnings = review?.warnings.filter(
+      (w) => w !== "含原有修改" && w !== "Git 状态不可用",
+    );
+    if (review?.note || warnings?.length)
+      rows.push(
+        <div className="projectNote" key={"note-" + position}>
+          {[review?.note, ...(warnings ?? [])].filter(Boolean).join(" · ")}
+        </div>,
       );
     steps = [];
     writes = [];
@@ -145,7 +150,27 @@ export function Messages({
       position = rows.length + 1;
     }
     const fold = request?.completed && (line.tool || line.commentary);
-    const content = line.tool ? (
+    const direct =
+      line.file &&
+      line.role === "工具结果" &&
+      (line.tool === "edit" || line.tool === "write");
+    const content = direct ? (
+      <div className="operation" key={i}>
+        {available(line) ? (
+          <button className="editLink" onClick={() => inspect([line])}>
+            {labels[line.tool!]} · {line.file}
+            <Icon name="right" />
+          </button>
+        ) : (
+          <>
+            <span>
+              {labels[line.tool!]} · {line.file}
+            </span>
+            <Locate path={line.file!} open={open} />
+          </>
+        )}
+      </div>
+    ) : line.tool ? (
       <ToolDetails key={i} line={line} />
     ) : (
       <Content
@@ -161,130 +186,110 @@ export function Messages({
     if (fold) steps.push(content);
     else rows.push(content);
     if (line.review) review = line.review;
-    if (line.tool && (line.file || line.diff)) {
-      if (fold && line.file && (line.tool === "edit" || line.tool === "write"))
-        writes.push(line);
-      else rows.push(<Content key={"file-" + i} line={line} open={open} />);
-    }
+    if (direct && fold) writes.push(line);
+    if (!direct && line.tool?.startsWith("office_") && line.file)
+      rows.push(<Content key={"file-" + i} line={line} open={open} />);
   }
   flush();
-  return <>{rows}</>;
+  return (
+    <>
+      {rows}
+      {selection && (
+        <EditDialog
+          lines={selection}
+          open={open}
+          close={() => inspect(undefined)}
+        />
+      )}
+    </>
+  );
 }
 
-type FileChange = {
-  path: string;
-  status?: string;
-  deleted?: boolean;
-  operations: Line[];
-};
+function Locate({ path, open }: { path: string; open: Props["open"] }) {
+  return (
+    <button
+      className="locate"
+      title="打开所在文件夹"
+      aria-label={"定位文件 " + path}
+      onClick={() => open(path)}
+    >
+      <Icon name="folder" />
+    </button>
+  );
+}
 
-function Review({
-  review,
+function TurnActions({
+  label,
+  steps,
   writes,
   open,
+  inspect,
 }: {
-  review: Line["review"];
+  label: string;
+  steps: React.ReactNode[];
   writes: Line[];
   open: Props["open"];
+  inspect: (lines: Line[]) => void;
 }) {
-  const files = new Map<string, FileChange>();
+  const [process, showProcess] = useState(false);
+  const [list, showList] = useState(false);
+  const files = new Map<string, Line[]>();
   for (const line of writes) {
     const path = line.file!;
-    if (!files.has(path)) files.set(path, { path, operations: [] });
-    files.get(path)!.operations.push(line);
+    if (!files.has(path)) files.set(path, []);
+    files.get(path)!.push(line);
   }
-  const written = files.size;
-  for (const f of review?.files ?? []) {
-    const existing = files.get(f.path);
-    if (existing || !f.actions.length)
-      files.set(f.path, { ...f, operations: existing?.operations ?? [] });
-  }
-  const extra = files.size - written;
-  const title = [
-    written && "已变更 " + written + " 个文件",
-    extra && extra + " 个路径待核对",
-  ]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <>
-      {review?.note && <div className="projectNote">{review.note}</div>}
-      {!!review?.warnings.length && (
-        <div className="projectNote">{review.warnings.join(" · ")}</div>
-      )}
-      {!!files.size && (
-        <details className="runReview">
-          <summary>{title}</summary>
-          {[...files.values()].map((file) => (
-            <FileRow key={file.path} file={file} open={open} />
-          ))}
-          {review?.details?.map((text) => (
-            <small key={text}>{text}</small>
-          ))}
-        </details>
-      )}
-    </>
-  );
-}
-
-function FileRow({ file, open }: { file: FileChange; open: Props["open"] }) {
-  const [expanded, toggle] = useState(false);
-  const { path, operations, status } = file;
-  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  const edits = operations.filter((line) => line.tool === "edit" || line.diff);
-  const label = (
-    <>
-      <Icon name={edits.length ? (expanded ? "down" : "right") : "file"} />
-      <bdi>{path.slice(index + 1)}</bdi>
-      <span>{index > 0 && path.slice(0, index)}</span>
-      {operations.length > 1 && <small>{operations.length} 次</small>}
-    </>
-  );
-  return (
-    <div className="fileChange">
-      <div className="fileRow">
-        {edits.length ? (
-          <button
-            className="fileLabel"
-            title={path}
-            aria-expanded={expanded}
-            onClick={() => toggle(!expanded)}
-          >
-            {label}
-          </button>
-        ) : (
-          <div className="fileLabel" title={path}>
-            {label}
-          </div>
-        )}
-        {status && <small>{status}</small>}
-        {!file.deleted && (
-          <button
-            className="locate"
-            title="打开所在文件夹"
-            aria-label={"定位文件 " + path}
-            onClick={() => open(path)}
-          >
-            <Icon name="folder" />
+      <div className="turnActions">
+        <button aria-expanded={process} onClick={() => showProcess(!process)}>
+          {label}
+          <Icon name={process ? "down" : "right"} />
+        </button>
+        {!!files.size && (
+          <button aria-expanded={list} onClick={() => showList(!list)}>
+            编辑了 {files.size} 个文件
+            <Icon name={list ? "down" : "right"} />
           </button>
         )}
       </div>
-      {expanded &&
-        edits.map((line, i) => (
-          <div key={i}>
-            {edits.length > 1 && <small>第 {i + 1} 次编辑</small>}
-            {line.diff ? (
-              <Difference
-                inline
-                focus={i === edits.findIndex((edit) => edit.diff)}
-                value={line.diff}
-              />
-            ) : (
-              <small>没有可用差异，请打开文件核对。</small>
-            )}
-          </div>
-        ))}
-    </div>
+      {list && (
+        <div className="fileList">
+          {[...files].map(([path, lines]) => {
+            const index = Math.max(
+              path.lastIndexOf("/"),
+              path.lastIndexOf("\\"),
+            );
+            const name = (
+              <>
+                <Icon name="file" />
+                <bdi>{path.slice(index + 1)}</bdi>
+                <span>{index > 0 && path.slice(0, index)}</span>
+              </>
+            );
+            return (
+              <div className="fileRow" key={path}>
+                {lines.some(available) ? (
+                  <button
+                    className="fileLabel"
+                    title={path}
+                    onClick={() => inspect(lines)}
+                  >
+                    {name}
+                  </button>
+                ) : (
+                  <div className="fileLabel" title={path}>
+                    {name}
+                  </div>
+                )}
+                <Locate path={path} open={open} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {process && <div className="process">{steps}</div>}
+    </>
   );
 }
 
@@ -311,25 +316,23 @@ function ToolDetails({ line: m }: { line: Line }) {
     </>
   );
 }
-function Content({ line: m, index, open, restore, blocked, openAttachment }: Props) {
-  if (m.tool)
+function Content({
+  line: m,
+  index,
+  open,
+  restore,
+  blocked,
+  openAttachment,
+}: Props) {
+  if (m.tool && m.file)
     return (
-      <>
-        {m.file && (
-          <div className="result">
-            <span>
-              <Icon name="file" />
-              {m.tool === "edit" ? "已编辑" : "已写入"}　{m.file}
-            </span>
-            <button onClick={() => open(m.file!)}>打开所在文件夹</button>
-          </div>
-        )}
-        {m.diff ? (
-          <Difference value={m.diff} />
-        ) : m.file && m.tool === "edit" ? (
-          <small>没有可用差异，请打开文件核对。</small>
-        ) : null}
-      </>
+      <div className="result">
+        <span>
+          <Icon name="file" />
+          已另存　{m.file}
+        </span>
+        <button onClick={() => open(m.file!)}>打开所在文件夹</button>
+      </div>
     );
   if (m.role === "你")
     return (
