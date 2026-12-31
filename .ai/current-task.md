@@ -6,13 +6,22 @@
 
 **下一步**　[C08 本机复验](#c08-recheck) 已通过。C07 已取得 Windows 安装包，待按[构建指南](../docs/0.1.0/build.md)补核源码提交、构建环境、随包资源和许可。C06 记录实际设备与系统要求，[C09 双平台公开下载已核验](#rc1-release)，待补齐安装说明，C10 交接。
 
-**临时专项**　[会话轮次导航](#turn-navigation) Web 人工验收通过。[会话编辑详情](#turn-files) 双入口与弹窗已通过定向自验，Web 与 Host 已更新。[会话自动标题](#auto-title) 已通过隔离验收，Web 与 Host 已更新，原页显示待确认。[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。前两者后续候选构建需纳入回归。[会话附件展示](#attachment-display) ATT-01–ATT-04 及审查修复已通过隔离验收。Pi 提示原样显示，新消息按附件记录展示文档卡。待重启开发版后目检旧会话、应用内图片预览和文档打开。
+**临时专项**　[Esc 停止会话](#esc-stop) 定向验收通过，待原页刷新确认。[会话轮次导航](#turn-navigation) Web 人工验收通过。[会话编辑详情](#turn-files) 双入口与弹窗已通过定向自验，Web 与 Host 已更新。[会话自动标题](#auto-title) 已通过隔离验收，Web 与 Host 已更新，原页显示待确认。[同目录并行](#parallel-sessions) 已通过定向验收。[移除操作审批](#direct-tools) 已通过定向验收，开发版已重启。[自定义模型连接授权](#custom-trust) NET-04 交叉评审修订已通过隔离验收，Web 已更新，原页渲染待确认。[模型选择界面优化](#model-picker-ui) MO-01 进行中。[会话运行状态图标](#log) UI-01-02 已修复长标题裁剪，待目检。前两者后续候选构建需纳入回归。[会话附件展示](#attachment-display) ATT-01–ATT-04 及审查修复已通过隔离验收。Pi 提示原样显示，新消息按附件记录展示文档卡。待重启开发版后目检旧会话、应用内图片预览和文档打开。
 
 **最近验收**　[C08 提交前复审](#c08-review) 通过。[C01–C05 提交前复审](#candidate-review) 完成。[C04 本机整包回归](#candidate-c04) 32/32，[C05 安装说明草稿](../docs/0.1.0/download.md) 已备。
 
 **前序验收**　[Plan 与 Goal](#plan-goal) 39/39 已通过。[完整端到端回归](#pg-full-e2e) 基于 `32e0a04`，macOS arm64 本地包 32/32，无跳过。M1 尚未通过，[双平台 F01–F12](#matrix) 均未验。
 
 [实施计划](../docs/0.1.0/implementation-plan.md#p4) · [安装部署与验收](../docs/安装部署与验收.md) · [主计划明细](#board-p0) · [专项索引](#specials) · [逐步记录](#log) · [回写规则](#rules)
+
+<a id="esc-stop"></a>
+### Esc 停止会话 · 定向自验通过
+
+- 用户询问会话运行中按 Esc 能否终止。现状：Esc 仅用于关闭指令/引用菜单、模型菜单、弹窗、轮次预览和用量提示，不能停止任务；停止入口只有工具栏停止按钮。
+- 本次新增全局 Esc：仅当前会话运行中且未在停止、未离线、非请求处理中时生效，调用与停止按钮相同的 `/stop`。有弹窗（dialog）、展开的 popover、被 preventDefault 的菜单（指令/引用/设置输入框）、输入法组合或带修饰键时不触发；轮次导航悬浮预览和上下文用量聚焦处的 Esc 改为就地消费。停止按钮提示改为「停止（Esc）」，无障碍名称不变。仅前端改动（main.tsx、TurnNavigation、ContextMeter），无新增常驻文案，主计划计数不变。
+- 类型检查与 Web 构建通过。新增后台 e2e「Escape closes open menus first and stops a running session on the next press」1/1：运行中先输 `/` 弹菜单，第一次 Esc 只关菜单不停止，第二次 Esc 停止任务并恢复发送按钮。回归 Esc 相关既有用例 6/6：new session selectors（运行中 popover/用量提示 Esc）、composer commands and references、long model list、turn navigation、round two stable target、coding review（差异弹窗 Esc）、quit can return or stop active work。待人工：刷新原标签页后用真实模型体验 Esc 停止；后续候选构建纳入集中回归。
+- **用户确认追问：仅当前会话页且该会话运行中才终止。** 核对判定链路：`state.view` 始终是当前标签页选中会话，仅 `view.running` 为真才提交停止且只传该会话 `runId`，后台其它运行中会话不受影响。新增定向断言时发现真实边界：点「新建会话」后旧 `view` 未清空的短窗口内按 Esc 会误停上一会话。已修复：keydown 时刻改读最新 store 状态并要求 `tab.current === view.id`，切换会话或过期状态不触发。定向用例扩展（新会话页 Esc 无效、返回后任务仍在运行可停）复验 1/1，选择器布局、指令引用、轮次导航回归 3/3 通过。
+- **用户确认追问：停止后焦点回输入框。** 停止请求期间输入框随 busy 短暂禁用，完成后焦点留在页面失去去向。已复用既有操作后焦点恢复机制：`act` 对 stop 同样记录触发元素，请求结束且焦点未被用户移走时自动回到输入框；停止按钮点击同享此行为，两端一致。定向用例补 `toBeFocused` 断言 1/1，停止按钮相关回归（同目录并行、quit 停止、选择器布局）3/3 通过。完整后台回归上次用户中断未跑，待用户安排。
 
 <a id="turn-navigation"></a>
 ### 会话轮次导航 · Web 人工验收通过

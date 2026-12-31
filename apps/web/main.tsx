@@ -367,6 +367,41 @@ function Desk() {
     )
       editor.current?.focus({ preventScroll: true });
   });
+  const escapeStop = useRef<(() => void) | undefined>(undefined);
+  escapeStop.current =
+    state?.view?.running && !state.view.stopping && !offline && !busy
+      ? () => void act("stop", { runId: state.view!.runId })
+      : undefined;
+  useEffect(() => {
+    function overlayOpen() {
+      if (document.querySelector("dialog[open]")) return true;
+      for (const el of document.querySelectorAll("[popover]"))
+        try {
+          if (el.matches(":popover-open")) return true;
+        } catch {}
+      return false;
+    }
+    function keydown(e: KeyboardEvent) {
+      if (
+        e.key !== "Escape" ||
+        e.repeat ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        overlayOpen()
+      )
+        return;
+      // 仅本页当前打开的会话且仍在运行时才停止；切换会话后的过期状态不触发。
+      const view = useDesk.getState().state?.view;
+      if (!view?.running || view.stopping || tab.current !== view.id) return;
+      escapeStop.current?.();
+    }
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, []);
   if (!state) return <h1>{error || "正在连接 Luban…"}</h1>;
   const { connection: info, view: v } = state,
     chosen =
@@ -480,7 +515,7 @@ function Desk() {
     target((old) => ({ ...old, [draftKey]: "" }));
   }
   async function act(url: string, data: object = {}) {
-    if (url === "send" || url === "supplement")
+    if (url === "send" || url === "supplement" || url === "stop")
       focusAfterAction.current = document.activeElement;
     wait(true);
     set({ error: "" });
@@ -1059,7 +1094,7 @@ function Desk() {
                 <button
                   className="stop"
                   aria-label="停止"
-                  title="停止"
+                  title="停止（Esc）"
                   disabled={v.stopping || offline}
                   onClick={() => act("stop", { runId: v.runId })}
                 >

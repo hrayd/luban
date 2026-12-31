@@ -19,7 +19,10 @@ export function ContextMeter({
         aria-describedby="contextDetails"
         onClick={(e) => e.currentTarget.focus()}
         onKeyDown={(e) => {
-          if (e.key === "Escape") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            e.currentTarget.blur();
+          }
         }}
       >
         <svg

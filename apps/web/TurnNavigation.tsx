@@ -160,7 +160,10 @@ function Rail({
         ref={rail}
         onMouseLeave={() => setHover(undefined)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setHover(undefined);
+          if (e.key === "Escape") {
+            setHover(undefined);
+            e.stopPropagation();
+          }
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             const button = e.target as HTMLElement;

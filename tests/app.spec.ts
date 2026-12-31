@@ -1003,6 +1003,41 @@ test("quit can return or stop active work without deleting files", async () => {
   expect(item.interrupted).toBe(false);
   expect(readFileSync(join(item.cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
 });
+test("Escape closes open menus first and stops a running session on the next press", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "luban-"));
+  const app = await _electron.launch({
+    args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
+  });
+  try {
+    const desktop = await app.firstWindow();
+    await desktop.getByText("连接模型").click();
+    await desktop.getByLabel("API Key").fill("controlled-only");
+    await selectRemote(desktop);
+    await desktop.locator(".modelForm button[type=submit]").click();
+    await desktop.locator("textarea").fill("保持运行");
+    await desktop.getByRole("button", { name: "发送" }).click();
+    await expect(desktop.getByRole("button", {name:"停止", exact:true})).toBeVisible();
+    await page.goto(await browserTicket(app));
+    const stop = page.getByRole("button", {name:"停止", exact:true});
+    await expect(stop).toBeVisible();
+    // 切到新会话页（无运行中会话）按 Esc 不影响正在运行的会话
+    await page.getByText("新建会话", { exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.locator("nav button").first().click();
+    await expect(stop).toBeVisible();
+    await page.locator("textarea").fill("/");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(stop).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(stop).toBeHidden();
+    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible();
+    await expect(page.locator("textarea")).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
 test("selected and pasted screenshots stay local for a text model", async () => {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
