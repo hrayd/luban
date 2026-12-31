@@ -313,44 +313,18 @@ test("PG27 unchanged reads do not renew the failure budget", async () => {
     false,
   );
 });
-test("PG13 refusal timeout cancellation and transport failure", async () => {
-  for (const choice of ["refuse", "timeout", "stop", "error"]) {
-    const shell = process.platform === "win32" ? "powershell" : "bash";
-    const { work, wait, fetcher } = setup(
-      choice === "error"
-        ? new Response("down", { status: 503 })
-        : answer("", { command: "rm note.txt" }, shell),
-      complete(),
-    );
-    const timer = global.setTimeout;
-    if (choice === "timeout")
-      vi.stubGlobal("setTimeout", (fn, ms, ...args) =>
-        timer(fn, ms === 120000 ? 10 : ms, ...args),
-      );
-    const id = work.start(
-      "核对",
-      "fake",
-      undefined,
-      undefined,
-      undefined,
-      opts,
-    );
-    const file = join(work.directory(id), "note.txt");
-    writeFileSync(file, "keep");
-    if (choice === "refuse" || choice === "stop") {
-      await vi.waitFor(() => expect(work.view(id).pending).toBeDefined());
-      if (choice === "refuse")
-        work.decide(id, work.view(id).pending!.id, false);
-      else await work.stop(id);
-    }
-    const v = await wait(id);
-    expect(v.error).toBeTruthy();
-    if (choice === "timeout" || choice === "refuse")
-      expect(v.error).toContain("目标已暂停");
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(readFileSync(file, "utf8")).toBe("keep");
-    vi.stubGlobal("setTimeout", timer);
-  }
+test("PG13 transport failure", async () => {
+  const { work, wait, fetcher } = setup(
+    new Response("down", { status: 503 }),
+    complete(),
+  );
+  const id = work.start("核对", "fake", undefined, undefined, undefined, opts);
+  const file = join(work.directory(id), "note.txt");
+  writeFileSync(file, "keep");
+  const v = await wait(id);
+  expect(v.error).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(readFileSync(file, "utf8")).toBe("keep");
 });
 test("PG14 accept only final matching tool after followUp", async () => {
   const { work, wait, fetcher, entries, body } = setup(complete("替换答复"));

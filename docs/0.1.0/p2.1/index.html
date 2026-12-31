@@ -684,12 +684,7 @@
         fail: "测试失败",
         missing: "工具链缺失",
       },
-      权限与停止: {
-        ask: "等待确认",
-        allow: "允许一次",
-        deny: "拒绝",
-        expired: "确认失效",
-        other: "另一端已答复",
+      停止: {
         stopping: "正在停止",
         stopped: "已停止",
       },
@@ -751,7 +746,7 @@
       attached = false;
     function go(key) {
       unconnectedProject = false;
-      if (key === "stopping") stopSource = has("ask", "writing") ? s : "run";
+      if (key === "stopping") stopSource = has("writing") ? s : "run";
       if (key === "stopped" && s !== "stopping") stopSource = "run";
       if (
         ["setup", "auth", "draft", "material"].includes(key) &&
@@ -1097,42 +1092,6 @@
         )
       );
     }
-    function approval() {
-      const action = more(
-        "查看命令和完整路径",
-        "$ rm -rf ./fixtures/originals\n" + repo + "/fixtures/originals",
-      );
-      return (
-        me("整理测试样本，清理临时文件。") +
-        reply(
-          "<p>发现一份原始样本目录，无法判断它是否属于临时文件。</p>" +
-            action +
-            (s === "ask"
-              ? note(
-                  "要删除 fixtures/originals 下的所有原件吗？",
-                  "<p>这会删除整个目录及其内容，无法从废纸篓恢复。你只要求清理临时文件。</p>",
-                  btn("拒绝", "deny", "outline") +
-                    btn("允许一次", "allow", "danger"),
-                )
-              : s === "allow"
-                ? "<p>已允许一次 · 仅限本次目标和命令。</p>" +
-                  more(
-                    icon("terminal") + "删除成功 · 退出码 0",
-                    "$ rm -rf ./fixtures/originals\nexit 0",
-                  )
-                : note(
-                    has("stopping", "stopped")
-                      ? "确认已取消"
-                      : s === "other"
-                        ? "另一端已拒绝"
-                        : s === "expired"
-                          ? "确认超时，已失效"
-                          : "已拒绝",
-                    "未执行删除，原件保留。",
-                  )),
-        )
-      );
-    }
     function circle(symbol, label, action, cls = "") {
       return `<button class="circle ${cls}" title="${label}" aria-label="${label}" onclick="${action}">${icon(symbol)}</button>`;
     }
@@ -1164,29 +1123,22 @@
       const stopping = has("stopping", "stopped");
       if (stopping) coding = stopSource !== "writing";
       directory = coding ? repo : work;
-      const approvalScene =
-        (stopping && stopSource === "ask") ||
-        has("ask", "allow", "deny", "expired", "other");
-      running = has("writing", "run", "ask", "stopping");
+      running = has("writing", "run", "stopping");
       const blocked = has(
         "stopping",
         "lost",
         "offline",
         "receipt",
         "busy",
-        "ask",
       );
       const title = home
         ? "新建会话"
-        : approvalScene
-          ? "整理测试样本"
           : coding
             ? "找出空值报错的原因"
             : "整理成会议纪要";
       const status = {
         writing: "正在写入纪要",
         run: "正在运行 npm test",
-        ask: "等待确认",
         stopping: "正在停止",
         offline: "连接中断",
         interrupt: "上次中断",
@@ -1217,9 +1169,8 @@
           btn(
             "找出空值报错的原因",
             "run",
-            !home && coding && !approvalScene ? "active" : "",
+            !home && coding ? "active" : "",
           ) +
-          btn("整理测试样本", "ask", approvalScene ? "active" : "") +
           "<small>昨天</small>" +
           btn("核对场地清单", "home");
       const notices = {
@@ -1245,12 +1196,12 @@
         ),
         interrupt: note(
           "上次运行中断，请检查工作目录后再继续",
-          "测试结果未知。已写文件保留，旧确认失效，不会自动重跑。",
+          "测试结果未知。已写文件保留，不会自动重跑。",
           locate,
         ),
         stopping: note(
           "正在停止…",
-          "等待命令和本次运行结束。待确认请求已失效，已写文件保留。",
+          "等待命令和本次运行结束。已写文件保留。",
         ),
         stopped: note(
           "已停止",
@@ -1274,8 +1225,6 @@
       };
       const content = home
         ? start()
-        : approvalScene
-          ? approval()
           : coding
             ? codeFlow()
             : minutes();
@@ -1286,7 +1235,7 @@ ${btn(icon("edit") + "新建会话", initial ? "first" : "home")}
 <main class="${home ? "home" : ""}"><header><button id="menu" aria-label="会话列表" onclick="toggleSidebar()">${icon("menu")}</button><strong>${title}</strong>${home ? "" : act("···", "historyActions()")}<small class="push ${s === "offline" ? "" : "dot"}">${browser ? "浏览器 · " + (s === "offline" ? "已断开" : "已配对") : "桌面 · " + (s === "offline" ? "连接中断" : "本机")}</small></header>
 <div class="scroll"><div class="wrap">${content}</div></div>
 <div class="wrap">${notices[s] || ""}
-${status ? '<div class="row status"><b>' + status + "</b>" + (s === "ask" ? "请在确认卡中选择，文字不能授权。" : running ? "关闭窗口不会停止运行。" : "") + "</div>" : ""}
+${status ? '<div class="row status"><b>' + status + "</b>" + (running ? "关闭窗口不会停止运行。" : "") + "</div>" : ""}
 <div class="compose">${attached ? '<div class="chip">' + icon("file") + " 会议笔记.txt · 已复制，原件保留</div>" : ""}
 <textarea aria-label="要求" ${blocked ? "disabled" : ""} placeholder="${blocked ? "暂时不能发送" : home ? "描述你想完成的工作…" : "继续提问或补充要求…"}"></textarea>
 <div class="row context">
@@ -1308,12 +1257,11 @@ ${running && s !== "stopping" ? circle("stop", "停止", "go('stopping')", "stop
           .querySelector("nav .active")
           ?.insertAdjacentHTML(
             "beforeend",
-            `<span class="signal ${s === "stopped" ? "ended" : running && s !== "ask" ? "" : "paused"}" role="img" title="${status}" aria-label="${status}"></span>`,
+            `<span class="signal ${s === "stopped" ? "ended" : running ? "" : "paused"}" role="img" title="${status}" aria-label="${status}"></span>`,
           );
       if (
         has(
           "edited",
-          "ask",
           "interrupt",
           "stopping",
           "stopped",

@@ -166,11 +166,6 @@ function ToolDetails({ line: m }: { line: Line }) {
   if (!m.tool) return null;
   return (
     <>
-      {m.decision && (
-        <div className="decision" role="status">
-          {m.decision}
-        </div>
-      )}
       <details className="tool" id={m.anchor && "tool-" + m.anchor}>
         <summary>
           {m.role === "工具结果"

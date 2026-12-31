@@ -363,8 +363,7 @@ function Desk() {
       (!v ? info.id : undefined),
     selected = info.choices.find((m) => m.id === chosen),
     c = { ...info, ...selected, configured: !!selected },
-    switching = v && v.connectionId !== selected?.id && !!selected,
-    p = v?.pending;
+    switching = v && v.connectionId !== selected?.id && !!selected;
   function home(folder?: { id: string; cwd: string }) {
     focusAfterAction.current = document.activeElement;
     closeDrawer();
@@ -691,27 +690,6 @@ function Desk() {
             </button>
           </div>
         )}
-        {!offline &&
-          state.history.some(
-            (h) => h.status === "待确认" && h.id !== v?.id,
-          ) && (
-            <div className="pendingLinks">
-              {state.history
-                .filter((h) => h.status === "待确认" && h.id !== v?.id)
-                .map((h) => (
-                  <button
-                    key={h.id}
-                    title={h.cwd}
-                    onClick={() => {
-                      closeDrawer();
-                      select(h.id);
-                    }}
-                  >
-                    待确认 · {projectName(h.cwd, state.projects)} / {h.title} ›
-                  </button>
-                ))}
-            </div>
-          )}
         {offline && (
           <strong>
             连接中断，正在重新连接。任务可能仍在运行，若应用已退出，请从应用菜单重新打开。
@@ -868,34 +846,6 @@ function Desk() {
         </article>
         <footer>
           {v && !offline && <RunStatus view={v} key={v.runId ?? v.id} />}
-          {p && !offline && (
-            <div className="review" key={p.id}>
-              <b>
-                等待确认 · {projectName(v!.cwd, state.projects)}
-                {p.target && " / " + p.target}
-              </b>
-              <p>{p.reason}</p>
-              <details open={true}>
-                <summary>命令与工作目录</summary>
-                <pre>{p.command}</pre>
-                <p>{v?.cwd}</p>
-              </details>
-              <div className="decisions">
-                <button
-                  disabled={busy}
-                  onClick={() => act("decide", { request: p.id, yes: false })}
-                >
-                  拒绝
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => act("decide", { request: p.id, yes: true })}
-                >
-                  允许一次
-                </button>
-              </div>
-            </div>
-          )}
           {switching && (
             <p>
               {selected?.group &&
@@ -917,7 +867,7 @@ function Desk() {
             (selected?.tools === false || mode.permission === "none") && (
               <p>本次仅对话，目标不会自动续作。</p>
             )}
-          {v?.running && !v.compacting && !p && !v.stopping && draft.trim() && (
+          {v?.running && !v.compacting && !v.stopping && draft.trim() && (
             <div className="supplements" aria-label="选择补充时机">
               {(["steer", "followUp"] as const).map((mode) => (
                 <button

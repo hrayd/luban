@@ -37,7 +37,6 @@ async function send(page, text) {
   );
   for (let i = 0; i < 240; i++) {
     const { view } = await state(page);
-    assert(!view.pending);
     if (!view.running) {
       const results = view.messages
         .filter((m) => m.role.startsWith("工具"))

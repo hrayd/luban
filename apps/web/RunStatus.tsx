@@ -7,7 +7,7 @@ export function RunStatus({ view: v }: { view: View }) {
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [v.running]);
-  if (v.pending || !v.running) return null;
+  if (!v.running) return null;
   const activity = v.stopping
     ? "正在停止"
     : v.compacting

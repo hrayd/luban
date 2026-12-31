@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { Work } from "../apps/host/work.js";
 import { Link, model } from "../apps/host/connection.js";
-import { tools, Review } from "../apps/host/tools.js";
+import { tools } from "../apps/host/tools.js";
 import { codingPolicy } from "../apps/host/coding-policy.js";
 import { answer } from "./fixtures/response.mjs";
 
@@ -36,7 +36,7 @@ async function done(w: Work, id: string) {
   });
   return w.view(id);
 }
-const active = tools(() => process.cwd(), new Review(() => {}));
+const active = tools(() => process.cwd());
 const base = { thinkingLevel: "off", append: [] };
 test("catalog preserves effective baseline or selects a supported low/medium, never rounds up", () => {
   let count = 0;

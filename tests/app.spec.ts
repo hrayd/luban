@@ -213,41 +213,9 @@ test("desktop and browser share one Pi run", async ({ page: web, browser }) => {
     expect(web.url()).not.toContain("#");
     await web.locator("textarea").fill("继续");
     await web.getByRole("button", { name: "发送" }).click();
-    await expect(desktop.getByRole("button", { name: "拒绝" })).toBeVisible();
-    await expect(web.getByRole("button", { name: "允许一次" })).toBeVisible();
-    const pending = await web.context().newPage();
-    await pending.goto(await browserTicket(app));
-    await expect(pending.getByRole("button", { name: "允许一次" })).toBeVisible();
-    await pending.close();
-    const decision = await desktop.evaluate(async () => {
-      const id = sessionStorage.current;
-      const { view } = await (
-        await fetch("/api/state?id=" + id, {
-          headers: { Authorization: "Bearer " + sessionStorage.token },
-        })
-      ).json();
-      return { id, request: view.pending.id, yes: false };
-    });
-    const replies = await Promise.all(
-      [desktop, web].map((page) =>
-        page.evaluate(
-          async (d) =>
-            (
-              await fetch("/api/decide", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: "Bearer " + sessionStorage.token,
-                },
-                body: JSON.stringify(d),
-              })
-            ).status,
-          decision,
-        ),
-      ),
-    );
-    expect(replies.sort()).toEqual([200, 400]);
-    await expect(web.getByText("已保留原件")).toBeVisible();
+    await expect(web.getByText("命令已完成")).toBeVisible();
+    await expect(desktop.getByText("命令已完成")).toBeVisible();
+    expect(readFileSync(join(cwd, "result.txt"), "utf8").trim()).toBe("ok");
     expect(readFileSync(join(cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
     await web.getByLabel("会话选项").click();
     await web.getByText("重命名", { exact: true }).click();
@@ -741,7 +709,7 @@ test("Web reload reconciles an accepted send without replaying its draft", async
   }
 });
 
-test("busy project draft survives while another window awaits review", async ({ page: web }) => {
+test("busy project draft survives while another window is running", async ({ page: web }) => {
   const dir = mkdtempSync(join(tmpdir(), "luban-")),
     project = mkdtempSync(join(tmpdir(), "harbor-"));
   const app = await _electron.launch({
@@ -758,9 +726,9 @@ test("busy project draft survives while another window awaits review", async ({ 
     await desktop.locator("textarea").fill("整理会议");
     await desktop.getByRole("button", { name: "发送" }).click();
     await expect(desktop.getByText("纪要已生成")).toBeVisible();
-    await desktop.locator("textarea").fill("继续");
+    await desktop.locator("textarea").fill("保持运行");
     await desktop.getByRole("button", { name: "发送" }).click();
-    await expect(desktop.getByText("允许一次")).toBeVisible();
+    await expect(desktop.getByRole("button", {name:"停止", exact:true})).toBeVisible();
     await web.goto(await browserTicket(app));
     await web.locator(".recent").first().getByTitle("新建会话").click();
     await web.locator("textarea").fill("保留这一项");
@@ -768,25 +736,16 @@ test("busy project draft survives while another window awaits review", async ({ 
     await expect(web.getByText("查看占用会话")).toBeVisible();
     await expect(web.locator("textarea")).toHaveValue("保留这一项");
     await web.getByText("查看占用会话").click();
-    await expect(web.getByText("拒绝")).toBeVisible();
-    await web.locator("textarea").fill("确认时保留");
-    await web.locator("textarea").press("Enter");
-    await expect(web.locator(".supplements")).toHaveCount(0);
+    await expect(web.getByRole("button", {name:"停止", exact:true})).toBeVisible();
+    await web.locator("textarea").fill("运行时保留");
     await web.context().setOffline(true);
     try {
-      await desktop.getByText("拒绝", { exact: true }).click();
-      await expect(desktop.getByText("已保留原件")).toBeVisible();
+      await desktop.getByRole("button", {name:"停止", exact:true}).click();
+      await expect(desktop.getByRole("button", {name:"发送",exact:true})).toBeVisible();
     } finally {
       await web.context().setOffline(false);
     }
-    await expect(web.getByText("允许一次")).toHaveCount(0);
-    const denied = web.getByText("已拒绝，未执行", { exact: true });
-    await expect(web.getByText("已保留原件")).toBeVisible();
-    await expect(web.locator(".process").filter({has: denied})).toHaveCount(1);
-    await expect(denied).toBeHidden();
-    await web.locator(".process").filter({has: denied}).locator(":scope > summary").click();
-    await expect(denied).toBeVisible();
-    await expect(web.locator("textarea")).toHaveValue(/确认时保留/);
+    await expect(web.locator("textarea")).toHaveValue(/运行时保留/);
     await web.locator(".recent").first().getByTitle("新建会话").click();
     await expect(web.locator("textarea")).toHaveValue("保留这一项");
   } finally {
@@ -837,9 +796,9 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     await web.reload();
     await expect(web.getByText("纪要已生成")).toBeVisible();
     expect(count).toBe(1);
-    await web.locator("textarea").fill("继续");
+    await web.locator("textarea").fill("保持运行");
     await web.getByRole("button", { name: "发送" }).click();
-    await expect(web.getByText("允许一次")).toBeVisible();
+    await expect(web.getByRole("button", {name:"停止", exact:true})).toBeVisible();
     const snapshot = await web.evaluate(async () =>
       (
         await fetch("/api/state?id=" + sessionStorage.current, {
@@ -849,7 +808,7 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     );
     await desktop.close();
     await web.reload();
-    await expect(web.getByText("允许一次")).toBeVisible();
+    await expect(web.getByRole("button", {name:"停止", exact:true})).toBeVisible();
     expect(count).toBe(2);
     const next = app.waitForEvent("window");
     const recoveryFile = join(dir, "offline.json");
@@ -877,27 +836,10 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     await expect(recovered.locator("html")).toHaveAttribute("data-theme", nextTheme);
     await recovered.locator("nav button").first().click();
     await expect(recovered.getByText(/上次运行中断/)).toBeVisible();
-    await expect(recovered.getByText("允许一次")).toHaveCount(0);
-    expect(
-      await recovered.evaluate(
-        async (d) =>
-          (
-            await fetch("/api/decide", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: "Bearer " + sessionStorage.token,
-              },
-              body: JSON.stringify(d),
-            })
-          ).status,
-        { id: snapshot.view.id, request: snapshot.view.pending.id, yes: true },
-      ),
-    ).toBe(400);
     expect(readFileSync(join(snapshot.view.cwd, "会议纪要.md"), "utf8")).toBe("绿组待确认");
     if (new URL(web.url()).port === "16888") {
       await expect(web.getByText(/上次运行中断/)).toBeVisible();
-      await expect(web.getByText(/连接中断|读取失败|允许一次/)).toHaveCount(0);
+      await expect(web.getByText(/连接中断|读取失败/)).toHaveCount(0);
     } else {
       await expect(web.getByText(/连接中断/)).toBeVisible();
     }
@@ -906,7 +848,7 @@ test("lost receipt, SSE recovery, window close and Host crash never replay", asy
     await app.close();
   }
 });
-test("quit can return or stop pending work without deleting files", async () => {
+test("quit can return or stop active work without deleting files", async () => {
   const dir = mkdtempSync(join(tmpdir(), "luban-"));
   const app = await _electron.launch({
     args: ["tests/fixtures/desktop.cjs", "--user-data-dir=" + dir],
@@ -927,15 +869,15 @@ test("quit can return or stop pending work without deleting files", async () => 
     await input.press("Backspace");
     await input.press("Enter");
     await expect(page.getByText("纪要已生成")).toBeVisible();
-    await page.locator("textarea").fill("继续");
+    await page.locator("textarea").fill("保持运行");
     await page.getByRole("button", { name: "发送" }).click();
-    await expect(page.getByText("允许一次")).toBeVisible();
+    await expect(page.getByRole("button", {name:"停止", exact:true})).toBeVisible();
     await app.evaluate(({ app }) => {
       global.quitChoice = 0;
       app.quit();
     });
     expect(await app.evaluate(() => global.promptText)).toContain("运行");
-    await expect(page.getByText("允许一次")).toBeVisible();
+    await expect(page.getByRole("button", {name:"停止", exact:true})).toBeVisible();
     const closed = app.waitForEvent("close");
     await app.evaluate(({ Menu }) => {
       global.quitChoice = 1;

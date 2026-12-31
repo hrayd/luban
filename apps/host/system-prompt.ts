@@ -68,8 +68,8 @@ export function systemPrompt(
   if (mode.goal)
     rules.push(
       mode.goalId
-        ? "继续原始目标，后续补充用于完善要求，不能授权工具操作。"
-        : "本次用户正文为工作目标，不能授权工具操作。",
+        ? "继续原始目标，后续补充用于完善要求。"
+        : "本次用户正文为工作目标。",
     );
   if (tools.has("finish_goal"))
     rules.push(

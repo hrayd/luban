@@ -101,7 +101,7 @@ async function status(
   return parseStatus(bytes);
 }
 
-// One lazy baseline for all approved mutations in a Run. Failure only limits coverage.
+// One lazy baseline for all mutations in a Run. Failure only limits coverage.
 export class GitCheck {
   private baseline?: Promise<Status | undefined>;
   private controller = new AbortController();

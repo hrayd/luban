@@ -3,7 +3,7 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Line, RunReview } from "../../packages/protocol/index.js";
 import { projectWarning } from "./project-context.js";
 import type { Snapshot } from "./git-status.js";
-import type { Review } from "./tools.js";
+import type { CommandAttempt } from "./tools.js";
 
 const kind = "luban.run-review.v1";
 type Branch = ReturnType<SessionManager["getBranch"]>;
@@ -21,7 +21,7 @@ const shell = (name: string) => name === "bash" || name === "powershell";
 export function recordReview(
   manager: SessionManager,
   receipt: Receipt,
-  commands: Review["commands"],
+  commands: CommandAttempt[],
 ) {
   const branch = manager.getBranch();
   const start =
@@ -64,7 +64,7 @@ export function recordReview(
       if (c.type !== "toolCall" || !shell(c.name)) continue;
       const attempt = commands[index];
       if (attempt?.id === c.id && !attempt.started)
-        skipped.push({ index, reason: attempt.reason ?? "执行前已中止" });
+        skipped.push({ index, reason: "执行前已中止" });
       index++;
     }
   }

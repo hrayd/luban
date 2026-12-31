@@ -82,11 +82,7 @@ export function ContextMeter({
         )}
         {view.running && (
           <div className="meterStatus">
-            {offline
-              ? "正在核对运行状态…"
-              : view.pending
-                ? "等待确认"
-                : view.activity || "正在准备…"}
+            {offline ? "正在核对运行状态…" : view.activity || "正在准备…"}
           </div>
         )}
       </div>

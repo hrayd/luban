@@ -10,7 +10,7 @@ import { relative, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { read, write, type Job, type Result } from "./schema.js";
-import { target, type Review } from "../tools.js";
+import { target } from "../tools.js";
 const limit = 12 * 1024 * 1024;
 function processJob(job: Job, signal?: AbortSignal) {
   return new Promise<Result>((resolve, reject) => {
@@ -39,11 +39,7 @@ function processJob(job: Job, signal?: AbortSignal) {
     });
   });
 }
-export function officeTools(
-  check: () => string,
-  review: Review,
-  vision: boolean,
-) {
+export function officeTools(check: () => string, vision: boolean) {
   async function run(args: Job["args"], signal?: AbortSignal) {
     signal?.throwIfAborted();
     const root = check(),
@@ -79,7 +75,6 @@ export function officeTools(
         /(^|[\\/])\./.test(relative(root, file))
       )
         throw Error("请另存到普通目录，使用 XLSX、DOCX 或 PDF");
-      review.checkMutation([file]);
       if (lstatSync(file, { throwIfNoEntry: false }))
         throw Error("同名文件已存在，请换名另存");
       return file;

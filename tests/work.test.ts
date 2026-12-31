@@ -66,7 +66,7 @@ test("Pi writes, streams, restores and stops", async () => {
   await restored.stop(other);
   expect(restored.view(other).running).toBe(false);
 }, 10000);
-test("SDK cannot bypass review through builtins", async () => {
+test("SDK executes shell directly and records the result", async () => {
   const data = mkdtempSync(join(tmpdir(), "luban-"));
   const work = new Work(data, join(data, "parent"), () => {});
   const shell = process.platform === "win32" ? "powershell" : "bash";
@@ -75,20 +75,15 @@ test("SDK cannot bypass review through builtins", async () => {
     vi
       .fn()
       .mockResolvedValueOnce(answer("", { command: "rm note.txt" }, shell))
-      .mockResolvedValueOnce(answer("拒绝执行")),
+      .mockResolvedValueOnce(answer("完成")),
   );
   const id = work.start("整理材料", "dummy-key");
   const file = join(work.directory(id), "note.txt");
   writeFileSync(file, "删除 note.txt");
-  await vi.waitFor(() => expect(work.view(id).pending).toBeDefined());
-  expect(work.decide(id, work.view(id).pending!.id, false)).toBe(true);
   await vi.waitFor(() => expect(work.view(id).running).toBe(false));
-  expect(readFileSync(file, "utf8")).toBe("删除 note.txt");
+  expect(existsSync(file)).toBe(false);
   expect(work.view(id).messages.at(-1)?.review?.commands[0].result).toContain(
-    "未执行 · 已拒绝",
-  );
-  expect(work.view(id).messages.find((m) => m.tool === shell)?.decision).toBe(
-    "已拒绝，未执行",
+    "退出码 0",
   );
 });
 test("projects, changed defaults, relocated originals and replacement", async () => {
@@ -228,7 +223,7 @@ test("UTF8 imports, native diff, exit code, truncation and moved results", async
   );
   expect(() => w.locate(id, "清单.csv")).toThrow("重新定位");
 }, 10000);
-test("aliases and nested projects busy through approval, independent project runs", async () => {
+test("aliases and nested projects busy during execution, independent project runs", async () => {
   const root = mkdtempSync(join(tmpdir(), "luban-"));
   const w = new Work(join(root, "data"), join(root, "default"), () => {});
   const a = join(root, "a"),
@@ -243,28 +238,27 @@ test("aliases and nested projects busy through approval, independent project run
     "fetch",
     vi
       .fn()
-      .mockResolvedValueOnce(
-        answer(
-          "",
-          { command: "rm sample" },
-          process.platform === "win32" ? "powershell" : "bash",
-        ),
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_, reject) =>
+            init.signal.addEventListener("abort", () =>
+              reject(init.signal.reason),
+            ),
+          ),
       )
       .mockResolvedValueOnce(answer("已完成")),
   );
   const start = (index: number) =>
     w.start("虚构清单", "fake", undefined, undefined, ids[index]);
   const id = start(0);
-  await vi.waitFor(() => expect(w.view(id).pending).toBeDefined());
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   for (const i of [0, 1, 3]) expect(() => start(i)).toThrow("使用");
   expect(() =>
     w.importText({ name: "a.txt", text: "甲", project: ids[1] }),
   ).toThrow("使用");
   const other = start(2);
   await vi.waitFor(() => expect(w.view(other).running).toBe(false));
-  const token = w.view(id).pending!.id;
   await w.stop(id);
-  expect(w.decide(id, token, true)).toBe(false);
 });
 test.skipIf(process.platform === "win32")(
   "Pi stops the managed shell and child; stale run cannot stop next task",
@@ -286,8 +280,6 @@ test.skipIf(process.platform === "win32")(
     );
     const id = w.start("测试停止", "fake");
     const token = w.view(id).runId!;
-    await vi.waitFor(() => expect(w.view(id).pending).toBeDefined());
-    w.decide(id, w.view(id).pending!.id, true);
     const marker = join(w.directory(id), "processes.txt");
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
     const pids = readFileSync(marker, "utf8").trim().split(" ").map(Number);
@@ -474,8 +466,8 @@ test("process timing survives reopen and Pi phases stay separate from unmarked t
   expect(open().view(id).messages[0].completed).toBe(false);
 });
 
-test("approval is one-shot and a command failure survives reopen", async () => {
-  const root = mkdtempSync(join(tmpdir(), "r2-approved-"));
+test("a command failure survives reopen", async () => {
+  const root = mkdtempSync(join(tmpdir(), "r2-command-"));
   const work = new Work(root, join(root, "work"), () => {});
   const shell = process.platform === "win32" ? "powershell" : "bash";
   const responses = vi
@@ -486,20 +478,13 @@ test("approval is one-shot and a command failure survives reopen", async () => {
     .mockResolvedValueOnce(answer("检查结束"));
   vi.stubGlobal("fetch", responses);
   const id = work.start("尝试清理", "fake");
-  await vi.waitFor(() => expect(work.view(id).pending).toBeDefined());
-  const request = work.view(id).pending!.id;
-  expect(work.decide(id, request, true)).toBe(true);
-  expect(work.decide(id, request, false)).toBe(false);
   await vi.waitFor(() => expect(work.view(id).running).toBe(false), {
     timeout: 4000,
   });
   const reopened = new Work(root, join(root, "work"), () => {});
-  expect(reopened.decide(id, request, true)).toBe(false);
   expect(
     reopened.view(id).messages.filter((m) => m.tool === shell),
-  ).toMatchObject([
-    { role: "工具失败", exit: 7, decision: "已允许一次，执行失败" },
-  ]);
+  ).toMatchObject([{ role: "工具失败", exit: 7 }]);
 });
 test("stopping after a write keeps the file and the stopped request", async () => {
   const root = mkdtempSync(join(tmpdir(), "r2-written-"));

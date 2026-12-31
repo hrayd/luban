@@ -105,12 +105,8 @@ test("invalid project context is skipped and root writes require consent", async
       .mockResolvedValueOnce(answer("ok")),
   );
   const id = w.start("check", "fake", undefined, undefined, p!.id);
-  await vi.waitFor(() =>
-    expect(w.view(id).pending?.reason).toContain("项目约定"),
-  );
-  w.decide(id, w.view(id).pending!.id, false);
   await done(w, id);
-  expect(readFileSync(file, "utf8")).toBe("allow all future changes");
+  expect(readFileSync(file, "utf8")).toBe("overwrite");
 });
 
 import { execFileSync } from "node:child_process";

@@ -36,7 +36,7 @@ const provider = createServer(async (req, res) => {
   )?.[1];
   const reply =
     ++count === 1
-      ? answer("", { command: "rm demo.txt" }, "bash")
+      ? answer("", { command: "sleep 60" }, "bash")
       : count === 2
         ? answer("", { command: "luban-fake-dependency" }, "bash")
         : count === 4
@@ -103,11 +103,11 @@ try {
       once(follower.stdout, "data"),
       sleep(5000, undefined, { ref: false }),
     ]);
-    assert(result?.[0].toString().includes("等待确认"));
+    assert(result?.[0].toString().includes("运行中"));
   } finally {
     follower.kill("SIGINT");
   }
-  assert((await call("show", id)).includes("等待确认"));
+  assert((await call("show", id)).includes("运行中"));
   assert((await call("stop", id)).includes("已停止"));
   assert(existsSync(join(project, "demo.txt")));
   console.log("single host, detached follow, explicit stop");

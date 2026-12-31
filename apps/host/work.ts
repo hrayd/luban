@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ComposerMode } from "../../packages/protocol/index.js";
 import { backup, protectedMessage } from "../backup.js";
 import { randomUUID } from "node:crypto";
-import { Review, tools, target } from "./tools.js";
+import { type CommandAttempt, tools, target } from "./tools.js";
 import {
   contains,
   Folders,
@@ -262,7 +262,6 @@ function project(
     const d = m.details as
       | {
           output?: string;
-          approved?: boolean;
           diff?: string;
           exit?: number;
           truncated?: boolean;
@@ -271,21 +270,10 @@ function project(
       | undefined;
     const skipped =
       d?.exit === undefined &&
-      /未获允许|拒绝或确认失效|不可执行|工作区外|链接不可用|目标已变化|未执行/.test(
-        text,
-      );
+      /不可执行|工作区外|链接不可用|目标已变化|未执行/.test(text);
     push(
       {
         role: m.isError ? (skipped ? "工具未执行" : "工具失败") : "工具结果",
-        decision: d?.approved
-          ? m.isError
-            ? "已允许一次，执行失败"
-            : "已允许一次，工具已返回"
-          : m.isError && d?.exit === undefined
-            ? text.match(
-                /^(已拒绝|确认超时|已停止|已取消|目标已变化)，未执行/,
-              )?.[0]
-            : undefined,
         tool: m.toolName,
         input:
           skill ??
@@ -383,7 +371,7 @@ type Run = {
   body: string;
   token: string;
   activity?: string;
-  review: Review;
+  commands: CommandAttempt[];
   session?: AgentSession;
   stopped: boolean;
   messages: Line[];
@@ -543,13 +531,11 @@ export class Work {
   history() {
     return this.entries.map(({ file, identity, original, ...entry }) => ({
       ...entry,
-      status: this.active.get(entry.id)?.review.pending
-        ? "待确认"
-        : this.active.has(entry.id)
-          ? "运行中"
-          : entry.interrupted
-            ? "上次中断"
-            : undefined,
+      status: this.active.has(entry.id)
+        ? "运行中"
+        : entry.interrupted
+          ? "上次中断"
+          : undefined,
       interrupted: entry.interrupted && !this.active.has(entry.id),
     }));
   }
@@ -685,7 +671,6 @@ export class Work {
       stopping: run?.stopped,
       compacting: run?.compact || run?.session?.isCompacting,
       activity: run?.stopped ? "正在停止，已写文件保留…" : run?.activity,
-      pending: run?.review.pending,
       running: !!run,
       error,
       checkCertificate: checkCertificate || undefined,
@@ -894,7 +879,7 @@ export class Work {
       compact: options.compact,
       images,
       activity: options.compact ? "正在压缩上下文…" : undefined,
-      review: new Review(this.notify, item.cwd, text),
+      commands: [],
       stopped: false,
       messages: [
         ...transcript(manager, item.cwd, this.data),
@@ -995,7 +980,7 @@ export class Work {
           ? []
           : tools(
               () => verify(item),
-              run.review,
+              run.commands,
               skills.skills,
               selected?.baseDir,
               model.input.includes("image"),
@@ -1110,9 +1095,7 @@ export class Work {
           } else if (m.toolName === "submit_plan") rejectedPlans = 0;
         }
         if (goal && event.type === "message_end") {
-          if (run.review.refusal)
-            goal.pause(run.review.refusal + "，目标已暂停。");
-          else goal.observe(event.message);
+          goal.observe(event.message);
         }
         if (
           bind &&
@@ -1264,7 +1247,6 @@ export class Work {
               }
             : certificateError,
         );
-      run.review.close();
       try {
         if (run.session) item.usage = usage(run.session, manager);
       } catch {
@@ -1327,7 +1309,7 @@ export class Work {
               partial:
                 run.stopped || item.interrupted || this.errors.has(item.id),
             },
-            run.review.commands,
+            run.commands,
           );
         } catch {
           const prior = this.errors.get(item.id);
@@ -1375,8 +1357,7 @@ export class Work {
       run.token !== token ||
       run.stopped ||
       !session?.isStreaming ||
-      session.isCompacting ||
-      run.review.pending
+      session.isCompacting
     )
       throw late;
     if (
@@ -1392,15 +1373,11 @@ export class Work {
     }
     this.notify();
   }
-  decide(id: string, request: string, yes: boolean) {
-    return this.active.get(id)?.review.decide(request, yes) ?? false;
-  }
   async stop(id: string, token?: string) {
     const run = this.active.get(id);
     if (!run || (token !== undefined && run.token !== token)) return;
     run.stopped = true;
     run.git?.stop();
-    run.review.close();
     run.session?.clearQueue();
     this.notify();
     run.session?.abortCompaction();

@@ -90,6 +90,8 @@ globalThis.fetch = async (url, options) => {
         return answer("测试复验完成");
     }
   }
+  if (String(options.body).includes("保持运行"))
+    return new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
   counter++;
   if (counter === 1)
     return answer("", { path: "会议纪要.md", content: "绿组待确认" });
@@ -100,10 +102,10 @@ globalThis.fetch = async (url, options) => {
   if (counter === 3)
     return answer(
       "",
-      { command: "rm 会议纪要.md" },
+      { command: "echo ok > result.txt" },
       process.platform === "win32" ? "powershell" : "bash",
     );
-  return answer("已保留原件");
+  return answer("命令已完成");
 };
 process.parentPort.once("message", async ({ data }) => {
   if (existsSync(join(data.data, "test-enable-cli"))) data.cli = "fixture-cli";

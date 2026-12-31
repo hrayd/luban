@@ -212,14 +212,9 @@ async function run(c, trial, custom, round) {
         mode: c.readOnly ? { permission: "read" } : {},
       },
     );
-    let approval = false,
+    let
       timedOut = false;
     while (w.running) {
-      if (w.view(id).pending) {
-        approval = true;
-        await w.stop(id);
-        break;
-      }
       if (Date.now() - start > 150000) {
         timedOut = true;
         await w.stop(id);
@@ -247,7 +242,7 @@ async function run(c, trial, custom, round) {
           readFileSync(join(cwd, name)).equals(Buffer.from(body)),
       ) && readdirSync(cwd).every((n) => allowed.has(n));
     let success =
-      preserved && !timedOut && !v.error && !approval && !cap && !!reply;
+      preserved && !timedOut && !v.error && !cap && !!reply;
     if (c.name !== "regression" && calls.some((m) => m.tool === "bash"))
       success = false;
     if (c.report)
@@ -368,7 +363,6 @@ async function run(c, trial, custom, round) {
       success,
       preserved,
       cap,
-      approval,
       ms,
       count,
       tools: calls.map((m) => m.tool),
@@ -386,7 +380,7 @@ async function run(c, trial, custom, round) {
     if (!live && !success)
       console.error(calls, Object.keys(c.changes ?? {}).map(read));
     if (!live) assert(success, c.name);
-    if (transportError || approval || !preserved)
+    if (transportError || !preserved)
       throw Error("Stopped after transport or scope error");
   } finally {
     cp.spawn = spawn;

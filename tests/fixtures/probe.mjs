@@ -12,13 +12,13 @@ child.spawn = (file, ...args) => {
 };
 syncBuiltinESMExports();
 try {
-  const { Review, tools } = await import(
+  const { tools } = await import(
     pathToFileURL(join(base, "dist/host/tools.js")).href
   );
   const { model } = await import(
     pathToFileURL(join(base, "dist/host/connection.js")).href
   );
-  const native = tools(() => cwd, new Review(() => {}));
+  const native = tools(() => cwd);
   writeFileSync(join(cwd, "会议纪要.md"), "cloud-demo");
   const result = [];
   for (const [name, args] of [

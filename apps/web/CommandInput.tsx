@@ -253,7 +253,7 @@ export function CommandInput({
         });
   } else if (kind === "permissions") {
     for (const [permission, label, hint] of [
-      ["standard", "标准", "危险操作仍需审查"],
+      ["standard", "标准", "直接读写文件和执行命令"],
       ["read", "只读", "读取和搜索"],
       ["none", "关闭工具", "仅对话"],
     ] as const)

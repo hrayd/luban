@@ -28,7 +28,6 @@ export type Line = {
   elapsedMs?: number;
   anchor?: string;
   review?: RunReview;
-  decision?: string;
   outcome?: string;
   image?: boolean;
   role: string;
@@ -39,12 +38,6 @@ export type Line = {
   diff?: string;
   exit?: number;
   truncated?: boolean;
-};
-export type Pending = {
-  target?: string;
-  id: string;
-  command: string;
-  reason: string;
 };
 export type View = Entry & {
   checkCertificate?: boolean;
@@ -61,7 +54,6 @@ export type View = Entry & {
   activity?: string;
   startedAt?: number;
   running: boolean;
-  pending?: Pending;
   error?: string;
 };
 export type CertificateInfo = {

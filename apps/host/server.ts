@@ -477,17 +477,6 @@ export async function listen(
       return {};
     },
   );
-  api.post<{ Body: { id: string; request: string; yes: boolean } }>(
-    "/api/decide",
-    async ({ body }) => {
-      if (
-        typeof body.yes !== "boolean" ||
-        !work?.decide(body.id, body.request, body.yes === true)
-      )
-        throw new Notice("此确认已失效或已由其他窗口处理，请查看最新结果。");
-      return {};
-    },
-  );
   api.post("/api/material/choose", async () => {
     if (!options?.material) throw Error();
     const result = await options.material({ action: "choose" });

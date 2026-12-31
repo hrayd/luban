@@ -359,7 +359,7 @@ else {
       dialog.showMessageBoxSync({
         type: "warning",
         message: "仍有会话正在运行",
-        detail: "退出会停止运行并取消待确认操作。已写文件保留。",
+        detail: "退出会停止运行。已写文件保留。",
         buttons: ["返回", "停止并退出"],
         cancelId: 0,
         defaultId: 0,

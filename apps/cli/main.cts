@@ -109,9 +109,7 @@ async function show(id: string, follow: boolean) {
               ...m.review.files.map((f) =>
                 [f.path, ...f.actions, f.status].filter(Boolean).join(" · "),
               ),
-              ...m.review.commands.map(
-                (c) => c.command + " · " + c.result,
-              ),
+              ...m.review.commands.map((c) => c.command + " · " + c.result),
             ]
               .filter(Boolean)
               .join("\n"),
@@ -120,7 +118,7 @@ async function show(id: string, follow: boolean) {
           .join(" "),
       ),
       v.projectNote,
-      v.pending ? "等待确认，请在桌面或已配对浏览器处理。" : v.activity,
+      v.activity,
       v.error || v.status || "已结束",
     ]
       .filter(Boolean)

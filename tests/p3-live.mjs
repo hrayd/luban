@@ -41,7 +41,7 @@ async function run(text, options = {}) {
     v.messages.map((m) => m.tool ?? m.role),
     v.error ?? "",
   );
-  assert(!v.running && !v.error && !v.pending);
+  assert(!v.running && !v.error);
   return v;
 }
 try {

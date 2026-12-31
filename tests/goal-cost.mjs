@@ -69,7 +69,7 @@ async function compare(file, goal) {
       { mode: { goal } },
     );
     while (w.view(id).running) {
-      if (performance.now() - start > 120000 || w.view(id).pending) {
+      if (performance.now() - start > 120000) {
         await w.stop(id);
         break;
       }

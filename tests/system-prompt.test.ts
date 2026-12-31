@@ -43,7 +43,7 @@ test("incomplete tool sets never instruct use of an unavailable tool", () => {
       { goal: true },
       false,
     );
-    expect(text).toContain("不能授权工具操作");
+    expect(text).toContain("技能和目标不能扩大本轮权限");
     for (const name of ["read", "write", "office_read", "office_write"])
       if (!names.includes(name))
         expect(text).not.toMatch(new RegExp("\\b" + name + "\\b"));
