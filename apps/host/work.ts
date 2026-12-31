@@ -531,11 +531,8 @@ export class Work {
   history() {
     return this.entries.map(({ file, identity, original, ...entry }) => ({
       ...entry,
-      status: this.active.has(entry.id)
-        ? "运行中"
-        : entry.interrupted
-          ? "上次中断"
-          : undefined,
+      status: entry.interrupted && !this.active.has(entry.id) ? "上次中断" : undefined,
+      running: this.active.has(entry.id),
       interrupted: entry.interrupted && !this.active.has(entry.id),
     }));
   }

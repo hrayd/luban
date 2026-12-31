@@ -27,7 +27,22 @@ function Rows({
           onClick={() => select(h.id)}
         >
           {h.status && <small>{h.status}</small>}
-          {h.title}
+          <span className="sessionName">{h.title}</span>
+          {h.running && (
+            <span className="sessionSpinner" role="img" aria-label="运行中">
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={3}
+                strokeLinecap="round"
+              >
+                <path d="M12 3a9 9 0 1 0 9 9" />
+              </svg>
+            </span>
+          )}
         </button>
       ))}
       {history.length > limit && (

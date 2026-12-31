@@ -5,6 +5,7 @@ export type Entry = {
   modelId?: string;
   cwd: string;
   status?: string;
+  running?: boolean;
   title: string;
   interrupted: boolean;
 };

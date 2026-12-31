@@ -151,6 +151,30 @@ form {
 .sessionRow[aria-current] {
   background: var(--active);
 }
+.sessionRow {
+  display: flex;
+  align-items: center;
+}
+.sessionRow .sessionName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sessionSpinner {
+  flex: none;
+  margin-left: 6px;
+  color: var(--muted);
+}
+.sessionSpinner svg {
+  display: inline-block;
+  animation: sessionSpinnerSpin 0.9s linear infinite;
+}
+@keyframes sessionSpinnerSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .sessionList p,
 .showMore {
   font-size: 12px;

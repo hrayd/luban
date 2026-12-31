@@ -119,7 +119,7 @@ async function show(id: string, follow: boolean) {
       ),
       v.projectNote,
       v.activity,
-      v.error || v.status || "已结束",
+      v.error || (v.running ? "运行中" : v.status) || "已结束",
     ]
       .filter(Boolean)
       .join("\n");
