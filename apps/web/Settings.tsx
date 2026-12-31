@@ -43,6 +43,7 @@ type SettingsProps = {
   act: (url: string, body?: object) => Promise<void>;
   pending: boolean;
   notice?: string;
+  cliPath?: string;
   select: (id: string) => void;
   close: () => void;
 };
@@ -56,6 +57,7 @@ export function Settings({
   act,
   pending,
   notice,
+  cliPath,
   select,
   close,
 }: SettingsProps) {
@@ -138,6 +140,7 @@ export function Settings({
                 </button>
               </div>
               <p className="prefNote">更改位置不会移动已有文件。</p>
+              {state.temporaryAddress && <p>{state.temporaryAddress}</p>}
               {window.lubanWeb && (
                 <div className="prefRow">
                   <div>
@@ -212,9 +215,13 @@ export function Settings({
                 {state.cli ? (
                   <>
                     <pre>{'"' + state.cli + '" --help'}</pre>
-                    <button disabled={locked} onClick={() => act("enable-cli")}>
-                      在 ~/.local/bin 启用命令行入口
-                    </button>
+                    {cliPath ? (
+                      <p role="status">{cliPath} · 未更改 PATH</p>
+                    ) : (
+                      <button disabled={locked} onClick={() => act("enable-cli")}>
+                        在 ~/.local/bin 启用命令行入口
+                      </button>
+                    )}
                   </>
                 ) : (
                   <p>本机通道不可用，请重启应用。</p>

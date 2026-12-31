@@ -61,6 +61,8 @@ export type View = Entry & {
   unavailable: boolean;
   messages: Line[];
   runId?: string;
+  queued?: readonly string[];
+  unsent?: { runId: string; texts: string[] };
   stopping?: boolean;
   compacting?: boolean;
   activity?: string;
@@ -128,6 +130,7 @@ export type State = {
   theme?: "dark" | "light";
   projects: { id: string; cwd: string; trusted?: boolean }[];
   warning?: string;
+  temporaryAddress?: string;
   parent: string;
   history: Entry[];
   view?: View;

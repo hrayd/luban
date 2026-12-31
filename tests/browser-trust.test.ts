@@ -83,7 +83,7 @@ test("occupied port falls back to session only, then recovers and limits revocat
     host = await start();
     expect(host.origin).not.toBe(other.origin);
     const token = await pair();
-    expect((await (await state(token)).json()).warning).toContain(
+    expect((await (await state(token)).json()).temporaryAddress).toContain(
       "书签暂不可用",
     );
     expect(existsSync(join(data, "trusted-browsers.json"))).toBe(false);

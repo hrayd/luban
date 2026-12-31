@@ -48,9 +48,20 @@ const useDesk = create<{
   project?: Project;
   state?: State;
   error: string;
+  toast?: string;
+  uncertain?: boolean;
   offline: boolean;
 }>(() => ({ error: "", offline: false }));
 const set = useDesk.setState;
+function message(e: unknown) {
+  return e instanceof Error ? e.message : String(e);
+}
+let toastTimer: ReturnType<typeof setTimeout>;
+function flash(toast: string) {
+  clearTimeout(toastTimer);
+  set({ toast });
+  toastTimer = setTimeout(() => set({ toast: undefined }), 3400);
+}
 const readFailure = "读取失败，请刷新或从应用菜单重新打开。";
 let current = tab.current || "",
   seq = 0;
@@ -63,7 +74,7 @@ async function refresh(): Promise<void> {
     if (n === seq) {
       if (current && !state.view) {
         current = tab.current = "";
-        set({ error: "原会话已移除或索引不可用。" });
+        if (!state.warning) flash("原会话已移除。");
       }
       set(
         useDesk.getState().error === readFailure
@@ -80,7 +91,7 @@ async function refresh(): Promise<void> {
       err.status === 400
     ) {
       current = tab.current = "";
-      set({ error: err.message });
+      flash(err.message);
       return refresh();
     }
     set({ error: readFailure });
@@ -88,11 +99,30 @@ async function refresh(): Promise<void> {
 }
 function select(id: string) {
   current = tab.current = id;
-  set({ error: "" });
+  set({ toast: undefined });
   void refresh();
 }
 function Desk() {
-  const { state, error, offline, project } = useDesk();
+  const { state, error, offline, project, toast, uncertain } = useDesk();
+  const [reconnecting, reconnect] = useState(false);
+  const [settingsError, report] = useState("");
+  const [cliPath, installed] = useState("");
+  const [restored, markRestored] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!offline) {
+      reconnect(false);
+      return;
+    }
+    const timer = setTimeout(() => reconnect(true), 1500);
+    return () => clearTimeout(timer);
+  }, [offline]);
+  const temporary = state?.temporaryAddress;
+  useEffect(() => {
+    if (temporary && !tab.temporaryShown && !useDesk.getState().toast) {
+      tab.temporaryShown = "1";
+      flash(temporary);
+    }
+  }, [temporary]);
   const [settings, show] = useState<boolean | "add" | { certificate: string }>(
       false,
     ),
@@ -224,7 +254,7 @@ function Desk() {
         (item) => item.id === previous.id && item.cwd === previous.cwd,
       );
       if (original) choose(original);
-      else set({ error: "原项目不可用，请重新选择项目。" });
+      else flash("原项目不可用，请重新选择项目。");
     }
     if (pending && pending.receipt === tab.pending) {
       pendingDraft.current = {
@@ -235,6 +265,7 @@ function Desk() {
         files: saved.imports[pending.key],
       };
     }
+    markRestored(saved.restored ?? {});
     change(saved.drafts);
     attach(saved.pictures);
     setImports(saved.imports);
@@ -253,6 +284,7 @@ function Desk() {
       imports,
       modes,
       targets,
+      restored,
       // A late receipt must not clear a newer edit in the same input.
       pending:
         sent &&
@@ -274,6 +306,7 @@ function Desk() {
     imports,
     modes,
     targets,
+    restored,
     busy,
   ]);
 
@@ -288,9 +321,7 @@ function Desk() {
   function dismissTip() {
     if (!showTip) return;
     closeTip(true);
-    void request("/dismiss-web-tip", { desktop: true }).catch(() =>
-      set({ error: "本次已关闭提示，未能保存偏好。" }),
-    );
+    void request("/dismiss-web-tip", { desktop: true }).catch(() => {});
   }
   const toggle = (
     <button
@@ -323,10 +354,6 @@ function Desk() {
   function type(value: string) {
     change((old) => ({ ...old, [draftKey]: value }));
   }
-  useEffect(() => {
-    if (error.startsWith("已提交，") && !state?.view?.running)
-      set({ error: "本轮已结束，请在会话中核对补充内容。" });
-  }, [error, state?.view?.running]);
   const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   function latest() {
@@ -422,6 +449,7 @@ function Desk() {
     if (folder) void act("folder", { action: "recent", id: folder.id });
     else home();
   }
+  const unsent = v?.unsent;
   const folder = project ?? prepared;
   const cwd =
     v?.cwd ??
@@ -491,15 +519,13 @@ function Desk() {
               { name, token, thumbnail, excerpt },
             ],
           }));
-          if (name !== result.original)
-            notices.push("已另存为 " + name + "，原件保留。");
         } catch (e) {
-          notices.push(String(e));
+          notices.push(message(e));
         }
       }
-      if (items.length) set({ error: [...new Set(notices)].join(" ") });
+      if (notices.length) flash([...new Set(notices)].join(" "));
     } catch (e) {
-      set({ error: String(e) });
+      flash(message(e));
     } finally {
       setCopying(undefined);
       wait(false);
@@ -518,10 +544,12 @@ function Desk() {
     if (url === "send" || url === "supplement" || url === "stop")
       focusAfterAction.current = document.activeElement;
     wait(true);
-    set({ error: "" });
+    report("");
+    set({ toast: undefined });
     try {
       const receipt = url === "send" ? crypto.randomUUID() : undefined;
       if (receipt) {
+        set({ uncertain: false });
         tab.pending = receipt;
         pendingDraft.current = {
           receipt,
@@ -557,11 +585,10 @@ function Desk() {
         });
         home();
       } else if (url === "enable-cli") {
-        set({ error: "入口已创建于 " + result.path + "，未更改 PATH。" });
+        installed(result.path);
       } else if (url === "supplement") {
         type("");
-        if (current === v?.id)
-          set({ error: "已提交，等待处理。请在会话中核对是否已接收。" });
+        await refresh();
       } else if (url === "send") {
         if (draft)
           remember((old) => ({
@@ -589,7 +616,7 @@ function Desk() {
     } catch (e) {
       if (url === "send") {
         if (!(e as { status?: number }).status) {
-          set({ error: "发送回执未知，请核对会话。不会自动重发。" });
+          set({ uncertain: true });
           if (await recover()) {
             clearSent();
             setModes((old) => ({
@@ -602,7 +629,8 @@ function Desk() {
         delete tab.pending;
         pendingDraft.current = undefined;
       }
-      set({ error: String(e) });
+      if (settings) report(message(e));
+      else flash(message(e));
     } finally {
       wait(false);
     }
@@ -619,10 +647,13 @@ function Desk() {
         theme={theme}
         act={act}
         pending={busy}
-        notice={offline ? "连接中断，正在重新连接。" : error || state.warning}
+        notice={reconnecting ? "连接中断，正在重连…" : settingsError || error || state.warning}
+        cliPath={cliPath}
         select={(id) => target((old) => ({ ...old, [draftKey]: id }))}
         close={() => {
           show(false);
+          report("");
+          installed("");
           void refresh();
         }}
       />
@@ -720,13 +751,12 @@ function Desk() {
             />
           )}
         </header>
-        {!desktop && !offline && !state.webTipDismissed && (
+        {!desktop && !offline && !state.webTipDismissed && !error && !state.warning && !v?.unavailable && (
           <div className="webTip" role="status">
             <div>
-              <b>已连接本机 Luban</b>
               <p>
                 {tab.desktopDrafts && "请先保存桌面端未发送的文字和图片。"}
-                可以关闭桌面窗口，请勿退出 Luban。
+                使用浏览器时，请保持 Luban 运行。
               </p>
             </div>
             <button disabled={busy} onClick={() => act("dismiss-web-tip")}>
@@ -734,31 +764,23 @@ function Desk() {
             </button>
           </div>
         )}
-        {offline && (
+        {offline ? (
+          reconnecting && <strong role="status">连接中断，正在重连…</strong>
+        ) : error ? (
+          <strong>{error}</strong>
+        ) : state.warning ? (
+          <details className="systemWarning">
+            <summary>{state.warning.split(/[。，]/, 1)[0]} · 查看详情</summary>
+            {state.warning}
+          </details>
+        ) : v?.unavailable ? (
           <strong>
-            连接中断，正在重新连接。任务可能仍在运行，若应用已退出，请从应用菜单重新打开。
-          </strong>
-        )}
-        {state.warning && <strong>{state.warning}</strong>}
-        {v?.unavailable && (
-          <strong>
-            原目录已变化，历史仍可查看。
+            工作目录不可用
             <button onClick={() => act("folder", { action: "relocate" })}>
               重新定位
             </button>
           </strong>
-        )}
-        {error && (
-          <strong
-            className={
-              error.startsWith("已") || error.startsWith("原请求")
-                ? "notice"
-                : ""
-            }
-          >
-            {error}
-          </strong>
-        )}
+        ) : null}
         <div className={v ? "readingPane" : "homePane"}>
         {v && (
           <TurnNavigation key={v.id} lines={v.messages} running={!!v.running} follow={follow} />
@@ -803,7 +825,7 @@ function Desk() {
                   : request("/material/history-open", {
                       id: v.id,
                       name: a.name,
-                    }).catch((e) => set({ error: String(e) }))
+                    }).catch((e) => flash(message(e)))
               }
               restore={
                 !v.running
@@ -840,10 +862,7 @@ function Desk() {
                             })),
                           ],
                         }));
-                      set({
-                        error:
-                          "原请求已恢复，请核对材料和发送目标。未发送的编辑仅保留在本页。",
-                      });
+                      editor.current?.focus();
                     }
                   : undefined
               }
@@ -929,6 +948,7 @@ function Desk() {
           <div ref={end} />
         </article>
         </div>
+        {toast && <div className="feedback"><div role="status">{toast}</div></div>}
         <footer>
           {v && !offline && <RunStatus view={v} key={v.runId ?? v.id} />}
           {switching && (
@@ -984,13 +1004,34 @@ function Desk() {
           )}
           {v?.projectNote && <p className="materialNote">{v.projectNote}</p>}
           {copying === draftKey && <p role="status">正在复制材料…</p>}
+          {!!v?.queued?.length && (
+            <div className="queued" role="status">
+              {v.queued.map((text, i) => <div key={i}><span>等待处理</span>{text}</div>)}
+            </div>
+          )}
+          {v && unsent && !v.running && restored[v.id] !== unsent.runId && (
+            <div className="queued">
+              <button disabled={busy} onClick={() => {
+                const { texts, runId } = unsent;
+                type([draft, ...texts].filter(Boolean).join("\n"));
+                markRestored((old) => ({ ...old, [v.id]: runId }));
+                editor.current?.focus();
+              }}>恢复未处理的补充</button>
+              {unsent.texts.map((text, i) => <div key={i}>{text}</div>)}
+            </div>
+          )}
+          {uncertain && (
+            <p role="alert">无法确认消息是否已发送，请核对会话。不会自动重发。
+              <button onClick={() => set({ uncertain: false })}>知道了</button>
+            </p>
+          )}
           <div className="composer">
             <Attachments
               key={draftKey}
               files={files ?? []}
               images={images}
               busy={busy}
-              error={(error) => set({ error })}
+              error={flash}
               viewImage={(item) =>
                 setLightbox({
                   src: `data:${item.mimeType};base64,${item.data}`,
@@ -1067,7 +1108,7 @@ function Desk() {
               settings={() => settingsPage(true)}
               file={() => void add()}
               paste={(file) => {
-                if (v?.running) set({ error: "运行中仅支持补充文字" });
+                if (v?.running) flash("运行中仅支持补充文字");
                 else void add(file);
               }}
               send={() => sendButton.current?.click()}
@@ -1158,8 +1199,8 @@ async function recover() {
         if (!desktop && !useDesk.getState().state) tab.acceptedReceipt = key;
         current = tab.current = id;
         delete tab.pending;
-        set({ error: "已核实发送成功，请查看会话。" });
-      } else set({ error: "回执未知，请先核对历史，不会自动重发。" });
+        set({ uncertain: false });
+      } else set({ uncertain: true });
     } catch {
       return;
     }
@@ -1202,13 +1243,13 @@ async function watch() {
 }
 connect()
   .then(({ target, warning }) => {
-    if (warning) set({ error: warning });
+    if (warning) flash(warning);
     if (target) {
       current = tab.current = target.session || "";
       if (target.project) {
         if (target.cwd)
           set({ project: { id: target.project, cwd: target.cwd } });
-        else set({ error: "原项目不可用，请重新选择项目。" });
+        else flash("原项目不可用，请重新选择项目。");
       }
       tab.desktopDrafts = target.drafts ? "1" : "";
     }

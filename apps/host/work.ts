@@ -466,6 +466,8 @@ export class Work {
   private entries: RecordInfo[];
   private generatedAt = new WeakMap<RecordInfo, number>();
   private titles = new Map<string, AbortController>();
+  // Only keep discarded Pi input in memory, until the next send or deletion.
+  private unsent = new Map<string, NonNullable<View["unsent"]>>();
   private active = new Map<string, Run>();
   get running() {
     return this.active.size > 0;
@@ -620,6 +622,7 @@ export class Work {
     }
     this.cancelTitle(id);
     this.errors.delete(id);
+    this.unsent.delete(id);
     this.notify();
   }
   relocate(id: string, path: string) {
@@ -781,6 +784,10 @@ export class Work {
       })(),
       messages,
       runId: run?.token,
+      queued: run?.session?.pendingMessageCount
+        ? [...run.session.getSteeringMessages(), ...run.session.getFollowUpMessages()]
+        : undefined,
+      unsent: this.unsent.get(id),
       startedAt: run?.startedAt,
       stopping: run?.stopped,
       compacting: run?.compact || run?.session?.isCompacting,
@@ -1005,6 +1012,7 @@ export class Work {
       ],
     };
     this.errors.delete(item.id);
+    if (!run.compact) this.unsent.delete(item.id);
     this.active.set(item.id, run);
     const config = connectionId
       ? this.link?.find(connectionId)?.config
@@ -1137,7 +1145,7 @@ export class Work {
               run.token,
               item.cwd,
               () => {
-                run.session?.clearQueue();
+                this.discardQueued(item.id, run);
                 void run.session?.abort();
               },
             )
@@ -1213,7 +1221,7 @@ export class Work {
           ) {
             if (++rejectedPlans === 3) {
               this.errors.set(item.id, "计划提交未成功，请核对后继续。");
-              session.clearQueue();
+              this.discardQueued(item.id, run);
               void session.abort();
             }
           } else if (m.toolName === "submit_plan") rejectedPlans = 0;
@@ -1408,6 +1416,7 @@ export class Work {
         item.usage = undefined;
       }
       try {
+        this.discardQueued(item.id, run);
         run.session?.dispose();
         await runtime?.dispose();
       } catch {
@@ -1497,6 +1506,11 @@ export class Work {
       this.notify();
     }
   }
+  private discardQueued(id: string, run: Run) {
+    if (!run.session?.pendingMessageCount) return;
+    const { steering, followUp } = run.session.clearQueue();
+    this.unsent.set(id, { runId: run.token, texts: [...steering, ...followUp] });
+  }
   async supplement(
     id: string,
     token: string,
@@ -1535,7 +1549,7 @@ export class Work {
     this.cancelTitle(id);
     run.stopped = true;
     run.git?.stop();
-    run.session?.clearQueue();
+    this.discardQueued(id, run);
     this.notify();
     run.session?.abortCompaction();
     await run.session?.abort();

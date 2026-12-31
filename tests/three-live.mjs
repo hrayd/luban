@@ -92,7 +92,7 @@ try {
   await desktop
     .getByText("完成后发送", { exact: true })
     .click({ timeout: 10000 });
-  await desktop.getByText(/已提交，等待处理/).waitFor({ timeout: 5000 });
+  await desktop.getByText(/修复后用 bash 仅运行一次/).first().waitFor({ timeout: 5000 });
   step = "browser tools";
   await web
     .locator(".tool summary")

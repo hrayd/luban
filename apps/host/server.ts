@@ -353,16 +353,10 @@ export async function listen(
       desktopTipDismissed: work?.folders.desktopTipDismissed,
       parent: work?.folders.parent,
       projects: work?.folders.list(),
-      warning:
-        [
-          work?.warning || work?.folders.warning || link?.warning,
-          temporary &&
-            "端口 " +
-              options?.webPort +
-              " 已被占用，本次使用临时地址，原书签暂不可用。",
-        ]
-          .filter(Boolean)
-          .join(" ") || undefined,
+      warning: work?.warning || work?.folders.warning || link?.warning,
+      temporaryAddress: temporary
+        ? "端口 " + options?.webPort + " 已被占用，本次使用临时地址，原书签暂不可用。"
+        : undefined,
       history: work?.history(),
       view:
         query.id && work?.history().some((e) => e.id === query.id)

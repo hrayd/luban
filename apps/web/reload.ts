@@ -10,6 +10,7 @@ type ReloadDrafts = {
   imports: Record<string, Material[]>;
   modes: Record<string, ComposerMode>;
   targets: Record<string, string>;
+  restored?: Record<string, string>;
   pending?: { receipt: string; key: string };
 };
 

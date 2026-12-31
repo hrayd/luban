@@ -272,8 +272,11 @@ test("Pi steers after tools, follows up after completion, rejects stale tokens",
   await vi.waitFor(() => expect(release).toBeDefined());
   await w.supplement(id, token, "followUp", "after-next");
   await w.supplement(id, token, "steer", "adjust-now");
+  expect(w.view(id).queued).toEqual(["adjust-now", "after-next"]);
   release();
   const v = await done(w, id);
+  expect(v.queued).toBeUndefined();
+  expect(v.unsent).toBeUndefined();
   expect(requests).toHaveLength(3);
   expect(requests[1]).toContain("test.md");
   expect(requests[1]).toContain("adjust-now");
@@ -309,11 +312,13 @@ test("stop discards unconsumed input", async () => {
   await vi.waitFor(() => expect(started).toBe(true));
   await w.supplement(id, token, "followUp", "discard-this");
   await w.stop(id, token);
+  expect(w.view(id).unsent).toEqual({ runId: token, texts: ["discard-this"] });
   vi.stubGlobal("fetch", async (_, opts) =>
     answer(opts.body.includes("discard-this") ? "bad" : "ok"),
   );
   w.start("resume", "fiction", id);
   expect((await done(w, id)).messages.at(-1)?.text).toBe("ok");
+  expect(w.view(id).unsent).toBeUndefined();
 });
 test("manual Pi compaction keeps full history, locks sends and uses SDK totals", async () => {
   const w = setup();

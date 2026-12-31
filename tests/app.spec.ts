@@ -109,7 +109,7 @@ test("Web entry keeps project and drafts safe after closing desktop", async ({ p
     await web.goto(await openFromButton(app, desk));
     await expect(web.locator(".openWeb")).toHaveCount(0);
     await expect(web.locator(".intro")).toBeVisible();
-    await expect(web.locator(".webTip")).toContainText("关闭桌面窗口");
+    await expect(web.locator(".webTip")).toContainText("保持 Luban 运行");
     await web.getByText("知道了", { exact: true }).click();
     await expect(web.locator(".webTip")).toHaveCount(0);
     await app.evaluate((_, p) => (global.pick = p), project);
@@ -641,6 +641,7 @@ test("message attachments render as read-only cards and open or restore without 
     const cards = page.locator(".messageAttachments .attachment");
     // 正文之后文档在前、图片在后；只读，无移除按钮；无占位或多余提示。
     await expect(page.locator("article")).toContainText("[Image converted from image/png to image/jpeg.]");
+    await expect(page.locator(".outcome")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(cards).toHaveCount(3);
     await expect(cards.locator(".filename span").first()).toHaveText(
       "项目会议记录与工作进展说明.md",
@@ -1030,10 +1031,22 @@ test("Escape closes open menus first and stops a running session on the next pre
     await page.keyboard.press("Escape");
     await expect(page.getByRole("listbox")).toHaveCount(0);
     await expect(stop).toBeVisible();
+    await page.locator("textarea").fill("保留这条补充");
+    await page.getByRole("button", { name: "完成后发送" }).click();
+    await expect(page.locator(".queued")).toContainText("保留这条补充");
+    await expect(desktop.locator(".queued")).toContainText("保留这条补充");
+    await expect(page.locator("section > strong")).toHaveCount(0);
+    await page.locator("textarea").fill("原草稿");
     await page.keyboard.press("Escape");
     await expect(stop).toBeHidden();
     await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "恢复未处理的补充" }).click();
+    await expect(page.locator("textarea")).toHaveValue("原草稿\n保留这条补充");
+    await expect(page.locator(".queued")).toHaveCount(0);
     await expect(page.locator("textarea")).toBeFocused();
+    await page.reload();
+    await expect(page.locator("textarea")).toHaveValue("原草稿\n保留这条补充");
+    await expect(page.locator(".queued")).toHaveCount(0);
   } finally {
     await app.close();
   }
@@ -1364,6 +1377,10 @@ test("settings navigation, custom models and responsive panels", async ({ page }
   try {
     await app.firstWindow();
     await page.setViewportSize({ width: 1120, height: 780 });
+    await page.route("**/api/state*", async r => {
+      const response = await r.fetch();
+      await r.fulfill({ response, json: { ...await response.json(), cli: "/sample/bin/luban-cli" } });
+    });
     await page.goto(await browserTicket(app));
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.locator("textarea").fill("虚构的草稿");
@@ -1425,8 +1442,19 @@ test("settings navigation, custom models and responsive panels", async ({ page }
     await button("添加模型服务").click();
     await button("取消").click();
     await expect(button("添加模型服务")).toBeVisible();
+    await page.route("**/api/enable-cli", r => r.fulfill({ json: { path: "/sample/bin/luban" } }));
+    await button("命令行").click();
+    await page.getByRole("button", { name: /启用命令行入口/ }).click();
+    await expect(page.locator(".prefRow")).toContainText("/sample/bin/luban");
     await button("返回应用").click();
     await expect(page.locator("textarea")).toHaveValue("虚构的草稿");
+    await expect(page.getByText(/sample\/bin\/luban/)).toHaveCount(0);
+    await page.route("**/api/folder", r => r.fulfill({ status: 400, json: { message: "无法打开示例目录" } }));
+    const top = (await page.locator("textarea").boundingBox())!.y;
+    await button("打开项目").click();
+    await expect(page.locator(".feedback")).toHaveText("无法打开示例目录");
+    expect((await page.locator("textarea").boundingBox())!.y).toBe(top);
+    await expect(page.locator(".feedback")).toHaveCount(0);
   } finally {
     await app.close();
   }

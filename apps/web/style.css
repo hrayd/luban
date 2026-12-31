@@ -1364,10 +1364,10 @@ section:has(.webTip) header:not(:empty) {
   vertical-align: middle;
 }
 .outcome {
-  background: light-dark(#fff1ef, #402320);
-  color: light-dark(#902a1c, #ffc9c0);
-  padding: 10px 14px;
-  border-radius: 12px;
+  background: none;
+  color: light-dark(#b33327, #ff958c);
+  padding: 0;
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 .outcome button {
@@ -1377,10 +1377,49 @@ section:has(.webTip) header:not(:empty) {
 .outcome small {
   display: block;
 }
-.notice {
+.systemWarning {
+  margin: 4px 16px;
+  font-size: 13px;
+}
+.systemWarning summary {
+  color: light-dark(#925512, #ffd597);
+}
+.feedback {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  pointer-events: none;
+}
+.feedback > div {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(92%, 736px);
+  padding: 6px 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px #0001;
+  font-size: 13px;
+}
+.queued {
+  max-height: 15vh;
+  overflow: auto;
+  margin-bottom: 6px;
+}
+.queued div {
+  white-space: pre-wrap;
   color: var(--ink);
-  background: var(--side);
-  font-weight: 400;
+}
+.queued span {
+  margin-right: 10px;
+  color: var(--muted);
+}
+.queued button {
+  text-decoration: underline;
+  padding-left: 0;
 }
 .supplements {
   display: flex;
